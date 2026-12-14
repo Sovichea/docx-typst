@@ -119,3 +119,142 @@ def test_snapshot_collects_assets_relative_to_helper_definitions(tmp_path: Path)
     source = '#import "helpers/template.typ": picture\n#picture("assets/logo.svg")'
     files = _dependencies(tmp_path, source)
     assert base64.b64decode(files["helpers/assets/logo.svg"]) == (helper / "assets/logo.svg").read_bytes()
+
+def test_reconstruction_uses_active_helpers_after_packaged_imports(tmp_path: Path):
+    old = tmp_path / "docx-template.typ"
+    old.write_text(
+        """#let docx-para(styles: (:), style: "Normal", line-spacing-rule: auto,
+    line-spacing-pt: auto, body) = body
+#let legacy-artwork() = [Custom retained helper]
+""",
+        encoding="utf8",
+    )
+    source = tmp_path / "legacy.typ"
+    source.write_text(
+        """#import "docx-template.typ": *
+#docx-para(line-spacing-rule: "exact", line-spacing-pt: 18pt)[Test old template]
+""",
+        encoding="utf8",
+    )
+    exported = tmp_path / "out.docx"
+    typst_to_docx(source, exported, strict=True)
+    exact = tmp_path / "exact"
+    assert docx_to_typst(exported, exact, strict=True)["source_restoration"] == "exact"
+    assert (exact / "main.typ").read_bytes() == source.read_bytes()
+    assert (exact / old.name).read_bytes() == old.read_bytes()
+
+    rebuilt = tmp_path / "rebuilt"
+    assert docx_to_typst(exported, rebuilt, strict=True, restore_source=False)["status"] == "completed"
+    main = rebuilt / "main.typ"
+    text = main.read_text(encoding="utf8")
+    assert "word-block-spacing: true" in text
+    assert text.index('#import "docx-template.typ": *') < text.index('#import "template.typ": *')
+    # Retained helpers are still available to recovered artwork at the call site.
+    main.write_text(text + "\n#legacy-artwork()\n", encoding="utf8")
+    assert typst.compile(main).startswith(b"%PDF")
+
+def test_reconstruction_keeps_static_word_image_without_old_local_binding(tmp_path: Path) -> None:
+    shutil.copyfile(ROOT / "src/docx_typst/template.typ", tmp_path / "template.typ")
+    source = tmp_path / "legacy-art.typ"
+    source.write_text(
+        """#import "template.typ": *
+#let local-art = rect(width: 60pt, height: 30pt, fill: red)
+#docx-static(width: 60pt, format: "svg")[#local-art]
+""",
+        encoding="utf8",
+    )
+    exported = tmp_path / "art.docx"
+    typst_to_docx(source, exported, strict=True)
+    exact = tmp_path / "exact-art"
+    assert docx_to_typst(exported, exact, strict=True)["source_restoration"] == "exact"
+    assert (exact / "main.typ").read_bytes() == source.read_bytes()
+
+    rebuilt = tmp_path / "rebuilt-art"
+    docx_to_typst(exported, rebuilt, strict=True, restore_source=False)
+    main = rebuilt / "main.typ"
+    text = main.read_text(encoding="utf8")
+    assert '#docx-image("assets/media/' in text
+    assert "#local-art" not in text
+    assert typst.compile(main).startswith(b"%PDF")
+    result = tmp_path / "art-roundtrip.docx"
+    typst_to_docx(main, result, strict=True)
+    assert len(Document(result).inline_shapes) == 1
+
+
+def test_reconstruction_resolves_root_relative_imports_and_warns_on_missing(tmp_path: Path):
+    from types import SimpleNamespace
+    from docx_typst.source_preservation import _dependencies, reconstruction_imports
+
+    (tmp_path / "modules").mkdir()
+    module = tmp_path / "modules" / "art.typ"
+    module.write_text("#let available = 1", encoding="utf8")
+    imports = '#import "/missing.typ": (\n  lost,\n)\n#import "/modules/art.typ": available'
+    assert "modules/art.typ" in _dependencies(tmp_path, imports)
+    notices = []
+    reader = SimpleNamespace(output=tmp_path, native_sources={"imports": imports},
+                             warn=lambda *args, **kw: notices.append((args, kw)))
+    assert reconstruction_imports(reader) == '#import "/modules/art.typ": available'
+    assert len(notices) == 1 and notices[0][0][0] == "missing_native_import"
+
+
+def test_literal_parentheses_after_emitted_space_are_not_call_arguments(tmp_path: Path):
+    word = Document()
+    p = word.add_paragraph()
+    p.add_run("Text ")
+    p.add_run("(Company, Ltd.)").bold = True
+    p.add_run(" (Reference, Inc.)")
+    original = tmp_path / "word.docx"
+    word.save(original)
+    project = tmp_path / "typst"
+    docx_to_typst(original, project, strict=True)
+    main = project / "main.typ"
+    assert typst.compile(main).startswith(b"%PDF")
+    roundtrip = tmp_path / "roundtrip.docx"
+    typst_to_docx(main, roundtrip, strict=True)
+    assert Document(roundtrip).paragraphs[0].text == p.text
+
+def test_reconstructed_page_fields_keep_spaces_and_bookmark_is_locatable(tmp_path: Path):
+    import json
+    from docx.oxml import OxmlElement
+
+    original = Document()
+    footer = original.sections[0].footer.paragraphs[0]
+    from docx.shared import Pt, RGBColor
+
+    footer.add_run("Page ")
+    for command, following in [("PAGE", " of "), ("NUMPAGES", "")]:
+        element = OxmlElement("w:fldSimple")
+        element.set(qn("w:instr"), command)
+        cached = footer.add_run("1")
+        cached.font.size = Pt(9)
+        cached.font.color.rgb = RGBColor.from_string("3B62A6")
+        element.append(cached._r)
+        footer._p.append(element)
+        if following:
+            footer.add_run(following)
+    body = original.add_paragraph("Destination")
+    tag = OxmlElement("w:bookmarkStart")
+    tag.set(qn("w:id"), "7")
+    tag.set(qn("w:name"), "destination")
+    body._p.insert(0, tag)
+    end = OxmlElement("w:bookmarkEnd")
+    end.set(qn("w:id"), "7")
+    body._p.append(end)
+    word = tmp_path / "original.docx"
+    original.save(word)
+    project = tmp_path / "typst"
+    docx_to_typst(word, project, strict=True)
+    main = project / "main.typ"
+    assert typst.compile(main).startswith(b"%PDF")
+    query = project / "anchor-control.typ"
+    query.write_text('#import "template.typ": *\n#docx-anchor("destination")\nDestination\n'
+                     '#context metadata(locate(<destination>).position().page)', encoding="utf8")
+    locations = json.loads(typst.query(query, "metadata", field="value"))
+    assert locations[-1] == 1
+    out = tmp_path / "roundtrip.docx"
+    typst_to_docx(main, out, strict=True)
+    p = Document(out).sections[0].footer.paragraphs[0]
+    assert "Page " in "".join(p._p.xpath("./w:r/w:t/text()"))
+    assert " of " in "".join(p._p.xpath("./w:r/w:t/text()"))
+    assert len(p._p.xpath("./w:r[w:instrText]/w:rPr/w:sz[@w:val='18']")) == 2
+    assert len(p._p.xpath("./w:r[w:instrText]/w:rPr/w:color[@w:val='3B62A6']")) == 2

@@ -165,14 +165,23 @@ class MediaMixin:
         alt = doc_pr.get("descr") if doc_pr is not None else None
         title = doc_pr.get("title") if doc_pr is not None else None
         if floating:
+            anchor = first(drawing, ".//wp:anchor")
+            horizontal = first(anchor, "./wp:positionH")
+            vertical = first(anchor, "./wp:positionV")
+            wraps = xpath(anchor, "./wp:wrapNone | ./wp:wrapSquare | ./wp:wrapTight | ./wp:wrapThrough | ./wp:wrapTopAndBottom")
+            wrapping = wraps[0].tag.rsplit("}", 1)[-1] if wraps else "unspecified"
+            axes = ", ".join(
+                f"{axis}={node.get('relativeFrom', 'unspecified') if node is not None else 'unspecified'}"
+                for axis, node in (("horizontal", horizontal), ("vertical", vertical))
+            )
             self.warn(
                 "floating_image",
                 "approximated",
                 f"paragraph:{self.counts['paragraphs']}",
                 source_type="floating image",
-                fallback="placed as a centered block image",
-                reason="Typst does not reproduce Word's text-wrap geometry",
-                expected_loss="Exact position and text wrapping may differ",
+                fallback="image emitted in document flow; anchor position not reproduced",
+                reason=f"unsupported Word anchor geometry ({axes}; {wrapping})",
+                expected_loss="Position, text wrap and overlap with other objects differ",
             )
         self.counts["images"] += 1
         return ImageRef(
@@ -184,7 +193,6 @@ class MediaMixin:
             crop=crop,
             rotation=rotation,
             floating=floating,
-            align="center" if floating else None,
             source_part=partname,
             typst_source=self.native_sources.get("records", {}).get(alt, {}).get("source"),
         )

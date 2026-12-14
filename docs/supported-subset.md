@@ -46,7 +46,34 @@ Supported table properties:
 
 Complex border combinations, diagonal borders, table indentation, and conditional table-style formatting are approximated with a default table grid.
 
+Word-origin tables recover whole-table paragraph spacing above document defaults
+and below direct paragraph or paragraph-style spacing. Effective cell paragraph
+overrides are written explicitly when they differ from paragraph defaults. Do not
+replace a final paragraph's after-spacing with zero globally: a Word table style
+can supply zero, but an explicit nonzero value still renders in Word.
+
+The bundled Typst preview applies shared top and bottom row insets separately
+from the authored per-cell insets. For simple single-face Latin paragraphs with
+available static font metrics, the source also records their baseline and
+line-box ratios. These preview settings are not written into Word margins.
+For a vertical merge, the preview computes row insets from the physical
+pieces and aligns the spanning body between the first and last row bands.
+`continuation-insets` records those pieces' individual overrides separately
+from the anchor; an empty entry means inherited margins. Regenerate older
+imports from Word if those overrides were not recorded. Fixed-height and
+page-split rows, conditional table-style spacing, mixed-script/font line
+boxes, and interactions among adjacent paragraphs can still differ.
+
+
 ## Images
+
+Ordinary Word spaces directly beside inline pictures are preserved as editable
+spaces in DOCX, including deliberate repeated spaces and their run styling.
+Reconstructed Typst uses an explicit `docx-inline-spaces(count)` marker for
+these spaces; the preview retains its fixed spacing approximation. Older
+imports represent spaces as ordinary Typst spacers. Reimport from Word to
+recover their text semantics; existing authored `h(...)` spacers are not
+reinterpreted.
 
 Supported image handling:
 
@@ -197,3 +224,158 @@ binary parts, shared across source paths. Typst text stays inline. Import accept
 both version-1 inline dependencies and version-2 references, resolving assets
 by hash across Word part renames. Missing or changed original asset bytes disable
 exact source restoration and produce a diagnostic instead of stale recovery.
+
+## Strict export and visible-content loss
+
+Use `typst-to-docx main.typ --strict` (or `docx-typst to-docx main.typ --strict`)
+to reject detected content omissions. The conversion report includes a location,
+the unresolved expression or asset type, and a reason. A rejected strict run sets
+`status: "rejected"` and does not publish a new DOCX or overwrite a previous one.
+Ordinary export can still write a draft with these diagnostics.
+
+Resolve dynamic values and editable tables with `docx-eval`; use explicit
+`docx-settings` for Word headers and footers, and bounded `docx-static` for artwork
+outside the editable subset. Literal scalar column tracks (e.g. `columns: 1fr`)
+and simple figures containing one image inside alignment wrappers are supported.
+Caption text is editable; native automatic figure labels and placement are not guaranteed.
+
+Strict mode checks known parser and writer loss paths, not full semantic or visual
+equivalence. Compare Word-rendered pages with the original before sending a quotation.
+
+### Explicit native heading and paragraph spacing
+
+Top-level literal `#set par(spacing: ...pt, leading: ...pt)` and heading show-set rules
+for literal `text` size/weight/fill and `block` above/below are supported for flowing
+native text when the heading size is explicit. Word uses an exact line box and a
+reduced inter-paragraph gap to account for the line box's own leading. Explicit Word
+style overrides are not replaced. This is not a general Typst show-rule interpreter.
+
+A literal `block(breakable: false)[#table(...)]` containing just one table, or
+`docx-table(keep-together: true)`, requests that Word chain the rows. Breakable
+tables are permitted to split between rows; the exact split may differ between
+engines. A table taller than a page cannot be guaranteed to fit as one unit.
+
+### DOCX import: explicit layout baseline
+
+Reconstructed sources carry explicit page size, margins, column count, and separate
+header and footer distances. The Word distances are measured from the page edges:
+they are not Typst's `header-ascent` and `footer-descent`. Word-origin stories are
+anchored from the page edges with Typst ascent/descent set to 0pt. If a story exceeds
+its margin budget, Word may displace body content while Typst retains the body margin.
+
+The bundled helper pins the compatibility baseline for font family, size, weight,
+color, tracking, line edges, paragraph leading/spacing, alignment behavior and
+indentation. Resolved Word paragraph styles can override the baseline. Before,
+after, and the individual indentation fields inherit independently; a direct zero
+does not erase a different inherited field. This does not fully reproduce
+Word's contextual/auto spacing, minimum-versus-exact mixed-script line boxes,
+or all numbering and object-anchor modes. Validate those in a rendered comparison.
+
+### Reconstructed Word layout settings
+
+The generated entrypoint spells out page geometry, header/footer presence and edge
+distances, a text/paragraph compatibility baseline and resolved Word styles. The
+profile includes half-point font sizes, document language and automatic hyphenation,
+explicit line edges, alignment behavior and paragraph spacing. First-line and hanging
+paragraph indents are rendered separately. Unchanged packaged Typst sources are
+restored as authored, not rewritten. Custom templates remain responsible for their base styles.
+
+Table inset dictionaries preserve four separate sides, including explicit zero,
+through whole-table and row/cell overrides. Conditional style margins that cannot
+be resolved are reported. Inline images keep dimensions and their place in a line;
+standalone images use the source paragraph alignment, indents and gaps. Unsupported
+floating anchors are reported and rendered in flow, not guessed. Vertical line-box
+and row-height differences still require Word/Typst render review.
+
+### Word line-spacing rules
+
+Reconstructed Typst keeps `line-spacing-rule` explicit at the style or paragraph
+level: `"exact"` and `"at-least"` take `line-spacing-pt`, while `"multiple"`
+takes a multiplier in `line-spacing`. Re-export retains Word's distinct `exact`,
+`atLeast` and `auto` rule and values. These settings do not alter cell padding.
+
+Exact lays out a fixed text frame and lets a tall inline image keep its full
+painted dimensions without increasing line pitch. Ordinary imported Word
+table paragraphs also use an explicit preview baseline at 80% of the fixed
+line height. This follows the observed Word placement; it does not emulate
+Word clipping or change the exported height. At least and Multiple allow
+naturally taller text or inline objects to increase the line box. The base-font
+leading is translated to Typst's line-edge model. For supported table
+paragraphs with explicit line breaks, the preview uses each line's font
+ascent, descent, and inline image height. At least puts any minimum-height
+slack above the baseline. Multiple at or above single spacing adds text-based
+slack below the baseline, including after the last line; inline pictures do not
+multiply that slack. For non-Latin runs this requires an explicit
+`--render-font` mapping to the face that Word actually rendered. The original
+rule and value remain editable and are restored on DOCX export, with no
+change to the authored cell margins. Below-single spacing, wrapped lines,
+or edits that change the break count continue to use the flowing preview.
+Font, size, or image edits may require removing the generated
+`word-at-least-edges` or `word-multiple-edges` hint or regenerating it
+from Word. These hints do not model Word clipping or soft-wrapped baselines.
+Review tight cells and mixed-script paragraphs in the rendered document.
+
+New source snapshots include the rule so a Word-only rule change is not ignored
+on reimport. For snapshots from older converter versions that did not record it,
+exact restoration can be unavailable; keep the original Typst project.
+
+### Explicit render font for a Word substitution
+
+When a desktop Word reference uses a known substitute for a missing declared font,
+pass a document-specific mapping, for example:
+
+    docx-to-typst source.docx --output project --render-font "Siemreap=DaunPenh"
+
+The left family is the Word document's declared font; the right family is the
+installed font to use only in the Typst render. The converter records the mapping
+and number of matched style/run occurrences. The generated Typst keeps both
+names explicit and DOCX re-export retains the original Word declaration. The
+option reconstructs the project rather than rewriting a packaged source snapshot.
+It is opt-in, requires the bundled template, and neither installs fonts nor
+automatically detects which family Word rendered. Normal line breaking still applies.
+
+Word may use a different face for ordinary spaces and for visible glyphs within
+the same nominal font run. When that difference has been verified in a Word PDF,
+optionally supply both preview mappings:
+
+    docx-to-typst source.docx --output project --render-font "Siemreap=DaunPenh" --render-space-font "Siemreap=Cambria"
+
+The space mapping affects the preview only. In affected paragraphs, preserved
+space runs and spaces at run boundaries use the active font's measured space
+width instead of a fixed 3 pt. A single interior space can still wrap normally.
+The original Word space count and fonts are retained on export. Do not assume
+these particular fallback faces apply to every machine or document.
+
+### Word table frame alignment
+
+For ordinary in-flow, left-to-right tables with explicit grid widths, the
+structured source records the original `word-indent` and distinguishes a
+missing indent from zero. Mode 14 aligns a left table by the first cell's
+text edge; mode 15 positions its frame. Centered and right-aligned tables
+ignore the authored indent in the preview but retain it in DOCX. Translation
+does not change the grid or cell margins. The original Word compatibility mode
+is restored on export. The calibrated preview does not cover floating, nested,
+cell-spaced, or RTL tables, or other compatibility modes.
+
+### Explicit paragraph and block spacing
+
+Reconstructed source expresses fixed spacing in points, not em units. For
+supported ordinary body paragraphs, the preview puts Word's before and after
+values directly on the corresponding block edges, rather than stacking extra
+vertical spaces on top of Typst's paragraph defaults. At the tested boundaries,
+the larger adjacent value wins. Imported tables immediately after these
+paragraphs suppress their own implicit outer gap without changing cell padding.
+Exactly line heights stay fixed, and eligible At least and Multiple paragraphs
+use measured font metrics for explicitly broken lines that fit. A soft-wrapped
+line still uses the normal flowing preview; this does not claim exact matching
+for all wrapping, contextual paragraph spacing, lists, or headings.
+
+### Packaged imports and Word-visible artwork
+
+An unchanged packaged source is restored exactly. When rebuilding instead, the
+active converter template is imported last so older wildcard imports do not
+override its generated helper signatures. Missing local imports are reported
+and are not inserted into the new entrypoint. Reconstructed static artwork
+uses the image embedded in Word when available, rather than reevaluating
+a recovered expression that may depend on an absent local variable. The
+original editable artwork remains available through exact source restoration.

@@ -1,5 +1,6 @@
 """Translate Typst's tight first/last text edges to Word paragraph line boxes."""
 from functools import lru_cache
+from struct import unpack_from
 import json
 from typing import Any
 
@@ -105,3 +106,170 @@ def text_width(font: str, size: float, weight: str, text: str) -> float | None:
         return float(json.loads(typst.query(source.encode(), "metadata", field="value", one=True)))
     except Exception:
         return None
+
+
+@lru_cache(maxsize=1)
+def _installed_line_metrics():
+    from fontTools.ttLib import TTCollection, TTFont, TTLibError
+
+    from .font_embedding import _system_font_paths
+
+    files = list(_system_font_paths())
+    for parent in {file.parent for file in files}:
+        files.extend(parent.glob("*.ttc"))
+        files.extend(parent.glob("*.otc"))
+    catalog = {}
+    for path in sorted(set(files)):
+        try:
+            collection = path.suffix.lower() in {".ttc", ".otc"}
+            if collection:
+                with TTCollection(path, lazy=True) as faces:
+                    for face in faces.fonts:
+                        _collect_line_metrics(face, catalog)
+            else:
+                with TTFont(path, lazy=True) as face:
+                    _collect_line_metrics(face, catalog)
+        except (OSError, ValueError, KeyError, TTLibError):
+            continue
+    return catalog
+
+
+def _collect_line_metrics(face, catalog):
+    if "fvar" in face:
+        return
+    # The SFNT head table stores unitsPerEm at offset 18 and macStyle at 44.
+    # Read only those fields; old timestamps are irrelevant for these metrics.
+    head = face.getTableData("head")
+    if len(head) < 54:
+        return
+    em = unpack_from(">H", head, 18)[0]
+    style = unpack_from(">H", head, 44)[0]
+    if not em:
+        return
+    os2 = face["OS/2"]
+    values = os2.usWinAscent / em, os2.usWinDescent / em
+    if not 0 < values[0] or not 0 < sum(values) < 4:
+        return
+    for ident in (1, 16):
+        family = face["name"].getDebugName(ident)
+        if family:
+            catalog.setdefault((family.casefold(), bool(style & 1), bool(style & 2)), set()).add(values)
+
+
+def word_table_line_metrics(family, bold=False, italic=False):
+    """OpenType ratios for simple same-face lines; do not guess a substitute."""
+    faces = _installed_line_metrics().get((family.casefold(), bold, italic), ())
+    return next(iter(faces)) if len(faces) == 1 else None
+
+
+def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=False):
+    """Resolve physical edges for lines with known font faces."""
+    from unicodedata import name as unicode_name
+
+    base = style.font or "Calibri"
+    size = style.size or 11
+    base_face = style.typst_font or base
+    # Do not estimate unsupported tabs, reverse alignment/indentation tricks,
+    # or the paragraph-mark metrics of empty/other-script-only lines.
+    if (paragraph.right_tab or paragraph.list_kind or paragraph.heading_level
+            or paragraph.quoted or style.east_asia_font):
+        return ()
+    single_cell_line = in_cell and not any(r.kind == "break" for r in paragraph.runs)
+    if single_cell_line and (not allow_single_line or any(r.kind != "text" for r in paragraph.runs)):
+        return ()
+    base_ratios = word_table_line_metrics(base_face, bool(style.bold), bool(style.italic))
+    if base_ratios is None:
+        return ()
+    # Keep the existing conservative cell path. In the body a verified
+    # Latin run anchors the line, including directly specified smaller/larger
+    # sizes; use the actual text runs, not the paragraph mark, for its box.
+    edge = tuple(size * ratio for ratio in base_ratios) if in_cell else (0.0, 0.0)
+    lines = []
+    ascent, descent = edge
+    single = sum(edge)
+    has_base = False
+    for run in paragraph.runs:
+        if run.kind == "break":
+            if not has_base:
+                return ()
+            lines.append((ascent, descent, single))
+            ascent, descent = edge
+            single = sum(edge)
+            has_base = False
+        elif run.kind == "image" and run.image and run.image.path and run.image.height_pt and run.image.width_pt:
+            ascent = max(ascent, run.image.height_pt)
+        elif run.kind == "text":
+            if run.superscript or run.subscript or run.style_name or run.east_asia_font or run.code or run.link or run.weight:
+                return ()
+            value = run.text.strip()
+            if not value:
+                continue
+            # No guessed fallback. Non-Latin runs are supported only if the caller
+            # explicitly mapped the declared face to the actual preview face.
+            latin = all(ord(c) < 128 or "LATIN" in unicode_name(c, "") for c in value)
+            if not latin and not run.typst_font:
+                return ()
+            family = run.typst_font or run.font or base_face
+            point_size = run.size or size
+            bold = bool(style.bold if run.bold is None else run.bold)
+            italic = bool(style.italic if run.italic is None else run.italic)
+            if single_cell_line and (not latin or family != base_face or point_size != size
+                                     or bold != bool(style.bold) or italic != bool(style.italic)):
+                return ()
+            ratios = word_table_line_metrics(family, bold, italic)
+            if ratios is None:
+                return ()
+            has_base |= (latin and (not in_cell or
+                                   (family == base_face and point_size == size
+                                    and bold == bool(style.bold) and italic == bool(style.italic))))
+            ascent = max(ascent, point_size * ratios[0])
+            descent = max(descent, point_size * ratios[1])
+            single = max(single, point_size * sum(ratios))
+        else:
+            return ()
+    return (*lines, (ascent, descent, single)) if has_base else ()
+
+
+def set_word_preview_geometry(document) -> None:
+    """Attach preview-only geometry; the original Word rules drive export."""
+    from .model import Paragraph, SectionBreak, TableBlock
+
+    def walk(blocks, in_cell=False, body=False):
+        for i, block in enumerate(blocks):
+            if isinstance(block, TableBlock):
+                if body:
+                    block.word_block_spacing = (
+                        i > 0 and isinstance(blocks[i - 1], Paragraph) and blocks[i - 1].word_block_spacing)
+                for row in block.rows:
+                    for cell in row:
+                        walk(cell.blocks, in_cell=True)
+            elif isinstance(block, SectionBreak):
+                walk(block.header)
+                walk(block.footer)
+            elif isinstance(block, Paragraph) and (in_cell or body):
+                style = document.styles.get(block.style or "Normal")
+                if style is None:
+                    continue
+                if body and (block.list_kind or block.heading_level or block.quoted or not block.runs
+                             or block.right_tab or block.bookmarks):
+                    continue
+                rule = block.line_spacing_rule or style.line_spacing_rule
+                if rule == "exact":
+                    block.word_exact_baseline = True
+                    block.word_block_spacing = body
+                elif rule == "at-least":
+                    # Inter-line leading alone cannot enlarge a single-line box.
+                    # Carry the face edges so an eligible cell contributes its
+                    # Word minimum to the row, including beside a vertical merge.
+                    block.word_at_least_edges = tuple((a, d) for a, d, _ in
+                        _word_explicit_edges(block, style, in_cell=in_cell, allow_single_line=True))
+                    block.word_block_spacing = body and bool(block.word_at_least_edges)
+                elif rule == "multiple" and block.word_line_metrics is None:
+                    factor = block.line_spacing if block.line_spacing is not None else style.line_spacing
+                    if factor is not None and factor >= 1:
+                        block.word_multiple_edges = _word_explicit_edges(block, style, in_cell=in_cell)
+                        block.word_block_spacing = body and bool(block.word_multiple_edges)
+
+    walk(document.blocks, body=True)
+    for blocks in (document.header, document.footer):
+        walk(blocks)

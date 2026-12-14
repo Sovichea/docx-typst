@@ -28,15 +28,6 @@ from .model import (
 from .typst_syntax import format_length, format_number, typst_escape, typst_string
 
 
-STANDARD_SIZES = {
-    "a4": (595.28, 841.89),
-    "a5": (419.53, 595.28),
-    "a3": (841.89, 1190.55),
-    "us-letter": (612.0, 792.0),
-    "us-legal": (612.0, 1008.0),
-}
-
-
 # ---------------------------------------------------------------------------
 # Style and page rendering
 # ---------------------------------------------------------------------------
@@ -54,6 +45,8 @@ def style_entry(name: str, spec: StyleDef) -> str:
         fields.append(f"east-asia-font: {typst_string(spec.east_asia_font)}")
     if spec.word_font:
         fields.append(f"word-font: {typst_string(spec.word_font)}")
+    if spec.typst_font:
+        fields.append(f"typst-font: {typst_string(spec.typst_font)}")
     if spec.size is not None:
         fields.append(f"size: {format_length(spec.size)}")
     if spec.weight:
@@ -93,10 +86,12 @@ def style_entry(name: str, spec: StyleDef) -> str:
             fields.append(f"{key.replace(chr(95), chr(45))}: {format_length(getattr(spec, key))}")
     if spec.word_after is not None:
         fields.append(f"word-after: {format_length(spec.word_after)}")
+    if spec.line_spacing_rule is not None:
+        fields.append(f"line-spacing-rule: {typst_string(spec.line_spacing_rule)}")
     if spec.line_spacing is not None:
         fields.append(f"line-spacing: {format_number(spec.line_spacing)}")
     if spec.line_spacing_pt is not None:
-        fields.append(f"line-spacing-pt: {format_length(spec.line_spacing_pt)}")
+        fields.append(f"line-spacing-pt: {format_number(spec.line_spacing_pt)}pt")
     if spec.left_indent is not None:
         fields.append(f"left-indent: {format_length(spec.left_indent)}")
     if spec.right_indent is not None:
@@ -132,44 +127,28 @@ def _style_sort_key(name: str) -> tuple[int, int, str]:
     return (2 if name != "Normal" else 0, 0, name.lower())
 
 
-def page_dict(page: PageSetup, *, include_header_footer: bool = False) -> str:
-    fields: list[str] = []
-    size_name = _standard_size(page.width_pt, page.height_pt)
-    if size_name:
-        fields.append(f"paper: {typst_string(size_name)}")
-    else:
-        fields.append(f"width: {format_length(page.width_pt)}")
-        fields.append(f"height: {format_length(page.height_pt)}")
-    margins = (
-        page.margin_top,
-        page.margin_right,
-        page.margin_bottom,
-        page.margin_left,
-    )
+def _page_length(value: float) -> str:
+    # Page geometry is read from Word's twips, not half-point text sizes.
+    return f"{format_number(value)}pt"
+
+
+def page_dict(page: PageSetup) -> str:
+    fields = [f"width: {_page_length(page.width_pt)}", f"height: {_page_length(page.height_pt)}"]
+    margins = (page.margin_top, page.margin_right, page.margin_bottom, page.margin_left)
     if max(margins) - min(margins) < 0.01:
-        fields.append(f"margin: {format_length(page.margin_top)}")
+        fields.append(f"margin: {_page_length(page.margin_top)}")
     else:
         fields.append(
             "margin: ("
-            f"top: {format_length(page.margin_top)}, "
-            f"right: {format_length(page.margin_right)}, "
-            f"bottom: {format_length(page.margin_bottom)}, "
-            f"left: {format_length(page.margin_left)})"
+            f"top: {_page_length(page.margin_top)}, "
+            f"right: {_page_length(page.margin_right)}, "
+            f"bottom: {_page_length(page.margin_bottom)}, "
+            f"left: {_page_length(page.margin_left)})"
         )
-    if page.columns and page.columns > 1:
-        fields.append(f"columns: {page.columns}")
+    fields.append(f"columns: {max(1, page.columns)}")
+    fields.append("header-ascent: 0pt")
+    fields.append("footer-descent: 0pt")
     return "(" + ", ".join(fields) + ")"
-
-
-def _standard_size(width: float, height: float) -> str | None:
-    # Typst's paper names are portrait; landscape pages must carry explicit
-    # dimensions so the orientation survives the roundtrip.
-    if width > height:
-        return None
-    for name, (w, h) in STANDARD_SIZES.items():
-        if abs(width - w) < 1.0 and abs(height - h) < 1.0:
-            return name
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -178,15 +157,26 @@ def _standard_size(width: float, height: float) -> str | None:
 
 
 def render_runs(runs: Iterable[Run]) -> str:
-    parts: list[str] = []
-    for run in runs:
-        rendered = render_run(run)
-        if rendered:
-            parts.append(rendered)
-    return "".join(parts)
+    items = list(runs)
+    leading, trailing = set(), set()
+    for index, run in enumerate(items):
+        if run.kind not in {"image", "field"}:
+            continue
+        for step, marked in ((-1, trailing), (1, leading)):
+            neighbor = index + step
+            while 0 <= neighbor < len(items) and items[neighbor].kind == "text":
+                text = items[neighbor].text
+                at_boundary = text.endswith(" ") if step < 0 else text.startswith(" ")
+                if at_boundary:
+                    marked.add(neighbor)
+                if text.strip(" "):
+                    break
+                neighbor += step
+    return "".join(render_run(run, keep_leading=i in leading, keep_trailing=i in trailing)
+                   for i, run in enumerate(items))
 
 
-def render_run(run: Run) -> str:
+def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = False) -> str:
     if run.link:
         from dataclasses import replace
         run = replace(run, color=run.color or "#0563C1",
@@ -201,14 +191,6 @@ def render_run(run: Run) -> str:
         return "#h(24pt)"
     if run.kind == "image":
         return _render_inline_image(run)
-    if run.kind == "field":
-        if run.field in {"PAGE_PADDED", "NUMPAGES_PADDED"}:
-            return "#docx-page-number-padded()" if run.field == "PAGE_PADDED" else "#docx-page-count-padded()"
-        if run.field == "PAGE":
-            return "#docx-page-number()"
-        if run.field in {"NUMPAGES", "SECTIONPAGES"}:
-            return "#docx-page-count()"
-        return f"#docx-field({typst_string(run.field or '')})"
     if run.kind == "footnote":
         text = ""
         if run.footnote is not None:
@@ -216,9 +198,16 @@ def render_run(run: Run) -> str:
         return f"#footnote[{text}]"
     if run.kind == "math":
         return f"#docx-math({typst_string(run.text)})"
-    if not run.text:
-        return ""
-    content = _render_text(run.text)
+    if run.kind == "field":
+        helper = {"PAGE": "docx-page-number", "NUMPAGES": "docx-page-count",
+                  "SECTIONPAGES": "docx-page-count", "PAGE_PADDED": "docx-page-number-padded",
+                  "NUMPAGES_PADDED": "docx-page-count-padded"}.get(run.field)
+        content = f"#{helper}()" if helper else f"#docx-field({typst_string(run.field or '')})"
+    else:
+        if not run.text:
+            return ""
+        content = _render_text(run.text, keep_leading=keep_leading, keep_trailing=keep_trailing,
+                               space_font=run.typst_space_font)
     if run.code:
         content = f"#raw({typst_string(run.text)})"
     if run.style_name and run.style_name.lower() in {"strong", "emphasis"}:
@@ -238,7 +227,7 @@ def render_run(run: Run) -> str:
     text_args: list[str] = []
     if run.weight:
         text_args.append(f"weight: {typst_string(run.weight)}")
-    if run.font:
+    if run.font and not run.typst_font:
         text_args.append(f"font: {typst_string(run.font)}")
     if run.size is not None:
         text_args.append(f"size: {format_length(run.size)}")
@@ -246,6 +235,8 @@ def render_run(run: Run) -> str:
         text_args.append(f"fill: rgb({typst_string(run.color)})")
     if text_args:
         content = f"#text({', '.join(text_args)})[{content}]"
+    if run.typst_font and run.font:
+        content = f"#docx-font-view(word: {typst_string(run.font)}, render: {typst_string(run.typst_font)})[{content}]"
     if run.highlight:
         content = f"#highlight(fill: rgb({typst_string(run.highlight)}))[{content}]"
     if run.bold and run.italic:
@@ -261,17 +252,22 @@ def render_run(run: Run) -> str:
     return content
 
 
-def _render_text(text: str) -> str:
+def _render_text(text: str, *, keep_leading: bool = False, keep_trailing: bool = False,
+                 space_font: str | None = None) -> str:
     lines = text.split("\n")
     rendered: list[str] = []
     for index, line in enumerate(lines):
         if index:
             rendered.append("#linebreak()")
-        rendered.append(_render_spaces(line))
+        rendered.append(_render_spaces(
+            line, keep_leading=keep_leading and index == 0,
+            keep_trailing=keep_trailing and index == len(lines) - 1,
+            space_font=space_font))
     return "".join(rendered)
 
 
-def _render_spaces(line: str) -> str:
+def _render_spaces(line: str, *, keep_leading: bool = False, keep_trailing: bool = False,
+                   space_font: str | None = None) -> str:
     if not line:
         return ""
     parts: list[str] = []
@@ -281,7 +277,15 @@ def _render_spaces(line: str) -> str:
         if before:
             parts.append(typst_escape(before))
         spaces = match.group()
-        if len(spaces) == 1 and match.start() > 0 and match.end() < len(line):
+        boundary = (keep_leading and match.start() == 0) or (keep_trailing and match.end() == len(line))
+        interior = len(spaces) == 1 and match.start() > 0 and match.end() < len(line)
+        if space_font is not None and (space_font or boundary or not interior):
+            face = f", font: {typst_string(space_font)}" if space_font else ""
+            mode = ", fixed: false" if interior and not boundary else ""
+            parts.append(f"#docx-preview-spaces({len(spaces)}{face}{mode})")
+        elif boundary:
+            parts.append(f"#docx-inline-spaces({len(spaces)})")
+        elif interior:
             parts.append(" ")
         else:
             amount = len(spaces) * 3
@@ -295,7 +299,7 @@ def _render_spaces(line: str) -> str:
 
 def _render_inline_image(run: Run) -> str:
     image = run.image
-    if image is not None and image.typst_source:
+    if image is not None and image.typst_source and not image.path:
         return image.typst_source
     if image is None or not image.path:
         label = (image.alt if image is not None else None) or "image"
@@ -307,6 +311,8 @@ def _render_inline_image(run: Run) -> str:
         args.append(f"height: {format_length(image.height_pt)}")
     if image.alt:
         args.append(f"alt: {typst_string(image.alt)}")
+    if image.width_pt and image.height_pt:
+        args.append('fit: "stretch"')
     return f"#docx-inline-image({', '.join(args)})"
 
 
@@ -353,15 +359,16 @@ def render_block(block: Block, indent: int = 0) -> str:
     return ""
 
 
-def render_paragraph(paragraph: Paragraph) -> str:
+def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
     body = render_runs(paragraph.runs)
+    edge = ["word-cell-start: true"] if cell_start else []
     if paragraph.heading_level is not None:
         args = [
             "styles: docx-styles",
             f"level: {paragraph.heading_level}",
             f"style: {typst_string(paragraph.style or f'Heading {paragraph.heading_level}')}",
         ]
-        args.extend(_paragraph_args(paragraph))
+        args.extend(_paragraph_args(paragraph) + edge)
         return f"#docx-heading({', '.join(args)})[{body}]"
     if paragraph.list_kind:
         args = [
@@ -374,15 +381,27 @@ def render_paragraph(paragraph: Paragraph) -> str:
             args.append(f"marker: {typst_string(paragraph.marker)}")
         if paragraph.number_id is not None:
             args.append(f"num-id: {paragraph.number_id}")
-        args.extend(_paragraph_args(paragraph, for_list=True))
+        args.extend(_paragraph_args(paragraph, for_list=True) + edge)
         return f"#docx-item({', '.join(args)})[{body}]"
     args = ["styles: docx-styles", f"style: {typst_string(paragraph.style or 'Normal')}"]
-    args.extend(_paragraph_args(paragraph))
+    args.extend(_paragraph_args(paragraph) + edge)
+    if paragraph.word_block_spacing:
+        args.append("word-block-spacing: true")
+    if paragraph.word_exact_baseline:
+        args.append("word-exact-baseline: 0.8")
+    for key, lines in (("word-at-least-edges", paragraph.word_at_least_edges),
+                       ("word-multiple-edges", paragraph.word_multiple_edges)):
+        if lines:
+            line_edges = ", ".join("(" + ", ".join(f"{edge:.6f}pt" for edge in line) + ")" for line in lines)
+            args.append(f"{key}: ({line_edges},)")
     return f"#docx-para({', '.join(args)})[{body}]"
 
 
 def _paragraph_args(paragraph: Paragraph, *, for_list: bool = False) -> list[str]:
     args: list[str] = []
+    if paragraph.word_line_metrics is not None:
+        ascent, descent = paragraph.word_line_metrics
+        args.append(f"word-line-metrics: ({ascent:.6f}, {descent:.6f})")
     if paragraph.native_cap_height is not None:
         args.append(f"native-cap-height: {format_number(paragraph.native_cap_height)}pt")
     if paragraph.align and not for_list:
@@ -391,10 +410,12 @@ def _paragraph_args(paragraph: Paragraph, *, for_list: bool = False) -> list[str
         args.append(f"before: {format_length(paragraph.space_before)}")
     if paragraph.space_after is not None:
         args.append(f"after: {format_length(paragraph.space_after)}")
+    if paragraph.line_spacing_rule is not None:
+        args.append(f"line-spacing-rule: {typst_string(paragraph.line_spacing_rule)}")
     if paragraph.line_spacing is not None:
         args.append(f"line-spacing: {format_number(paragraph.line_spacing)}")
     if paragraph.line_spacing_pt is not None:
-        args.append(f"line-spacing-pt: {format_length(paragraph.line_spacing_pt)}")
+        args.append(f"line-spacing-pt: {format_number(paragraph.line_spacing_pt)}pt")
     if for_list:
         if paragraph.indent_left is not None:
             args.append(f"left-indent: {format_length(paragraph.indent_left)}")
@@ -421,7 +442,9 @@ def _paragraph_args(paragraph: Paragraph, *, for_list: bool = False) -> list[str
 
 def render_image(block: ImageBlock) -> str:
     image = block.image
-    if image.typst_source:
+    # With reconstruction the visible Word image wins over native code.
+    # An authored body may refer to local definitions not rebuilt from DOCX.
+    if image.typst_source and not image.path:
         return image.typst_source
     if not image.path:
         return f"#docx-unsupported-image({typst_string(image.alt or 'image')})"
@@ -432,8 +455,17 @@ def render_image(block: ImageBlock) -> str:
         args.append(f"height: {format_length(image.height_pt)}")
     if image.alt:
         args.append(f"alt: {typst_string(image.alt)}")
-    if block.align and block.align != "center":
+    if image.width_pt and image.height_pt:
+        args.append('fit: "stretch"')
+    if block.align:
         args.append(f"align: {typst_string(block.align)}")
+    for name, value in (
+        ("before", block.space_before), ("after", block.space_after),
+        ("left-indent", block.left_indent), ("right-indent", block.right_indent),
+        ("first-line-indent", block.first_line_indent),
+    ):
+        if value is not None:
+            args.append(f"{name}: {format_length(value)}")
     if block.caption:
         caption = "\n\n".join(render_block(item).strip() for item in block.caption).strip()
         args.append(f"caption: [{caption}]")
@@ -485,19 +517,45 @@ def render_table(table: TableBlock) -> str:
         lines.append(f"  style: {typst_string(table.style)},")
     if table.align:
         lines.append(f"  align: {typst_string(table.align)},")
+    if table.word_table_placement:
+        indent = table.word_table_indent
+        lines.append(f"  word-indent: {'none' if indent is None else format_length(indent)},")
+        if table.word_table_style_indent is not None:
+            lines.append(f"  word-style-indent: {format_length(table.word_table_style_indent)},")
+        if table.word_table_anchor:
+            lines.append(f"  word-anchor: {typst_string(table.word_table_anchor)},")
     if table.stroke:
         lines.append(f"  stroke: {table.stroke},")
     if table.borders:
         lines.append("  borders: (" + ", ".join(f"{edge}: {value}" for edge, value in table.borders.items()) + "),")
-    if not table.native_text_bounds:
-        lines.append("  native-text-bounds: false,")
-    if table.cell_margins_pt is not None:
-        lines.append(f"  inset: {format_length(table.cell_margins_pt)},")
+    lines.append(f"  native-text-bounds: {_bool(table.native_text_bounds)},")
+    if table.word_block_spacing:
+        lines.append("  word-block-spacing: true,")
+    if table.word_row_insets:
+        lines.append("  word-row-insets: true,")
+    if table.cell_default_insets:
+        values = tuple(table.cell_default_insets.values())
+        if all(value == values[0] for value in values):
+            lines.append(f"  inset: {format_number(values[0])}pt,")
+        else:
+            edges = ", ".join(f"{edge}: {format_number(value)}pt" for edge, value in table.cell_default_insets.items())
+            lines.append(f"  inset: ({edges}),")
+    elif table.cell_margins_pt is not None:
+        lines.append(f"  inset: {format_number(table.cell_margins_pt)}pt,")
     insets = [f"({cell.row}, {cell.col}, (" + ", ".join(
-        f"{edge}: {format_length(value)}" for edge, value in cell.insets.items()) + "))"
+        f"{edge}: {format_number(value)}pt" for edge, value in cell.insets.items()) + "))"
         for row in table.rows for cell in row if cell.insets]
     if insets:
         lines.append(f"  cell-insets: ({', '.join(insets)},),")
+    continuations = [
+        f"({physical_row}, {cell.col}, (" + ", ".join(
+            f"{edge}: {format_number(value)}pt" for edge, value in margins.items()
+        ) + ("))" if margins else ":))")
+        for row in table.rows for cell in row
+        for physical_row, margins in sorted(cell.continuation_insets.items())
+    ]
+    if continuations:
+        lines.append(f"  continuation-insets: ({', '.join(continuations)},),")
     borders = [f"({cell.row}, {cell.col}, (" + ", ".join(
         f"{edge}: {value}" for edge, value in cell.borders.items()) + "))"
         for row in table.rows for cell in row if cell.borders]
@@ -506,20 +564,21 @@ def render_table(table: TableBlock) -> str:
     nowrap = [f"({cell.row}, {cell.col})" for row in table.rows for cell in row if cell.no_wrap]
     if nowrap:
         lines.append(f"  cell-no-wrap: ({', '.join(nowrap)},),")
-    if table.keep_together:
-        lines.append("  keep-together: true,")
+    lines.append(f"  keep-together: {_bool(table.keep_together)},")
     lines.append("  cells: (")
     for row in table.rows:
         for cell in row:
-            content = _render_cell(cell)
+            content = _render_cell(cell, word_preview=table.word_row_insets)
             lines.append(f"    [{content}],")
     lines.append("  ),")
     lines.append(")")
     return "\n".join(lines)
 
 
-def _render_cell(cell: TableCell) -> str:
-    rendered = [render_block(block).strip() for block in cell.blocks]
+def _render_cell(cell: TableCell, *, word_preview: bool = False) -> str:
+    rendered = [render_paragraph(block, cell_start=True) if word_preview and i == 0
+                and isinstance(block, Paragraph) else render_block(block).strip()
+                for i, block in enumerate(cell.blocks)]
     return "\n\n".join(item for item in rendered if item)
 
 
@@ -536,9 +595,13 @@ def render_section(
     footer = "\n\n".join(render_block(block).strip() for block in footer_content).strip()
     fields = [inner] if inner else []
     if header:
-        fields.append(f"header: [\n{_indent(header, 2)}\n]")
+        fields.append(f"header: [#docx-header({_page_length(section.page.header_distance)})[\n{_indent(header, 2)}\n]]")
+    else:
+        fields.append("header: none")
     if footer:
-        fields.append(f"footer: [\n{_indent(footer, 2)}\n]")
+        fields.append(f"footer: [#docx-footer({_page_length(section.page.footer_distance)})[\n{_indent(footer, 2)}\n]]")
+    else:
+        fields.append("footer: none")
     return "#pagebreak()\n#set page(" + ", ".join(fields) + ")"
 
 
@@ -551,11 +614,15 @@ def render_header_footer(blocks: list[Block]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def render_document(document: Document) -> str:
+def render_document(document: Document, *, explicit_defaults: bool = True) -> str:
+    from .source_origin import LEGACY_EDIT_LINE, WORD_ORIGIN
     metadata = document.metadata
     lines: list[str] = [
         f"// Generated by docx-typst {__version__} from {document.source or 'a Word document'}.",
-        "// Edit this file, then run: typst-to-docx main.typ --output document.docx",
+        LEGACY_EDIT_LINE,
+        WORD_ORIGIN,
+        "// Header/footer distances are from the page edges. Typst does not expand",
+        "// the body margins for an oversized Word header or footer; review those pages.",
         "",
         '#import "template.typ": *',
         "",
@@ -574,16 +641,45 @@ def render_document(document: Document) -> str:
         meta.append(f"  keywords: {typst_string(metadata.keywords)},")
     lines.extend(meta)
     lines.append(f"  page: {page_dict(document.page)},")
+    if explicit_defaults:
+        if document.word_compatibility_mode is not None:
+            lines.append(f"  word-compatibility-mode: {document.word_compatibility_mode},")
+        normal = document.styles.get("Normal")
+        family = normal.font if normal and normal.font else document.default_font
+        size = normal.size if normal and normal.size is not None else document.default_size
+        language = document.default_language or "en"
+        region = typst_string(document.default_region) if document.default_region else "none"
+        hyphenate = "auto" if document.hyphenate is None else _bool(document.hyphenate)
+        lines.extend([
+            "  // Explicit base settings; recovered paragraph and run styles override them.",
+            "  text-defaults: (",
+            f"    font: {typst_string(family)}, size: {format_length(size)}, fill: black,",
+            '    weight: "regular", style: "normal", fallback: true, tracking: 0pt, kerning: true,',
+            f'    hyphenate: {hyphenate}, lang: {typst_string(language)}, region: {region},',
+            '    top-edge: "cap-height", bottom-edge: "baseline",',
+            "  ),",
+            "  paragraph-defaults: (",
+            f"    leading: 7pt, spacing: {format_number(1.2 * size)}pt, justify: false, linebreaks: auto,",
+            "    first-line-indent: 0pt, hanging-indent: 0pt,",
+            "  ),",
+        ])
+    lines.append(f"  header-distance: {_page_length(document.page.header_distance)},")
+    lines.append(f"  footer-distance: {_page_length(document.page.footer_distance)},")
+
     header = render_header_footer(document.header)
     footer = render_header_footer(document.footer)
     if header:
         lines.append("  header: [")
         lines.append(_indent(header, 4))
         lines.append("  ],")
+    elif explicit_defaults:
+        lines.append("  header: none,")
     if footer:
         lines.append("  footer: [")
         lines.append(_indent(footer, 4))
         lines.append("  ],")
+    elif explicit_defaults:
+        lines.append("  footer: none,")
     lines.append(")")
     lines.append("")
     current_header = document.header
@@ -607,6 +703,10 @@ def render_document(document: Document) -> str:
     body = "\n\n".join(item for item in rendered_blocks if item.strip())
     lines.append(body.strip())
     lines.append("")
+    if any("#docx-inline-spaces(" in line for line in lines):
+        # Define this in the entrypoint so custom templates do not need updating.
+        anchor = lines.index('#import "template.typ": *')
+        lines.insert(anchor + 1, "#let docx-inline-spaces(count) = h(count * 3pt)")
     return "\n".join(lines)
 
 

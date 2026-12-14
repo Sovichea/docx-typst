@@ -110,6 +110,9 @@ def style_from_spec(name: str, spec: dict[str, Any]) -> StyleDef:
         value = spec.get(key)
         if value is not None:
             setattr(style, attr_name, length_to_pt(value))
+    rule = spec.get("line-spacing-rule")
+    if rule in ("exact", "at-least", "multiple"):
+        style.line_spacing_rule = rule
     value = spec.get("line-spacing")
     if value is not None:
         style.line_spacing = float(value)

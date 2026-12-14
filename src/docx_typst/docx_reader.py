@@ -28,6 +28,7 @@ from .ooxml import (
     first,
     half_points,
     local_name,
+    on_off,
     page_setup,
     parse_theme,
     section_break_before,
@@ -73,6 +74,11 @@ class BaseDocxReader:
         self.docx = load_docx(self.source)
         self.native_sources: dict[str, Any] = {}
         self.model = Document(source=self.source.name)
+        compat = first(self.docx.settings.element,
+                       "./w:compat/w:compatSetting[@w:name='compatibilityMode']")
+        version = attr(compat, "w:val")
+        if version in {"14", "15"}:
+            self.model.word_compatibility_mode = int(version)
         self.theme = parse_theme(self._theme_root())
         self.styles = StyleResolver(self.docx.styles.element, self.theme)
         self.numbering = NumberingResolver(self._numbering_root())
@@ -158,6 +164,7 @@ class BaseDocxReader:
         return self.model
 
     def _read_defaults(self) -> None:
+        self.model.hyphenate = bool(on_off(self.docx.settings.element, "w:autoHyphenation"))
         rpr = self.styles.default_rpr
         if rpr is not None:
             fonts = first(rpr, "./w:rFonts")
@@ -172,6 +179,11 @@ class BaseDocxReader:
             size = half_points(attr(first(rpr, "./w:sz"), "w:val"))
             if size:
                 self._default_size = size
+            language = attr(first(rpr, "./w:lang"), "w:val") or ""
+            parts = re.fullmatch(r"([A-Za-z]{2,3})(?:-[A-Za-z]{4})?(?:-([A-Za-z]{2}))?", language)
+            if parts:
+                self.model.default_language = parts[1].lower()
+                self.model.default_region = parts[2].upper() if parts[2] else None
 
     def _metadata(self) -> Any:
         props = self.docx.core_properties
@@ -231,7 +243,8 @@ class BaseDocxReader:
             self.counts["blocks"] += 1
         return blocks
 
-    def _read_container(self, container: Any, part: Any, *, section_break: bool = True) -> list[Block]:
+    def _read_container(self, container: Any, part: Any, *, section_break: bool = True,
+                        table_ppr: tuple[Any, ...] | None = None) -> list[Block]:
         previous = self._current_part
         self._current_part = part
         blocks: list[Block] = []
@@ -239,7 +252,7 @@ class BaseDocxReader:
             for node in container:
                 name = local_name(node)
                 if name == "p":
-                    blocks.extend(self._read_paragraph(node, part))
+                    blocks.extend(self._read_paragraph(node, part, table_ppr=table_ppr))
                 elif name == "tbl":
                     blocks.append(self._read_table(node, part))
                 elif name in {"sdt", "customXml", "smartTag"}:
@@ -249,6 +262,7 @@ class BaseDocxReader:
                             content if content is not None else node,
                             part,
                             section_break=False,
+                            table_ppr=table_ppr,
                         )
                     )
                 elif name == "altChunk":
@@ -385,6 +399,7 @@ class BaseDocxReader:
                 "space_after",
                 "line_spacing",
                 "line_spacing_pt",
+                "line_spacing_rule",
                 "left_indent",
                 "right_indent",
                 "first_line_indent",

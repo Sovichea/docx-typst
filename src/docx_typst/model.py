@@ -65,6 +65,7 @@ class StyleDef:
     font: str | None = None
     east_asia_font: str | None = None
     word_font: str | None = None
+    typst_font: str | None = None
     size: float | None = None
     bold: bool | None = None
     italic: bool | None = None
@@ -87,6 +88,7 @@ class StyleDef:
     word_page_line_spacing_pt: float | None = None
     line_spacing: float | None = None
     line_spacing_pt: float | None = None
+    line_spacing_rule: str | None = None
     left_indent: float | None = None
     right_indent: float | None = None
     first_line_indent: float | None = None
@@ -125,6 +127,7 @@ class StyleDef:
             "word_page_line_spacing_pt",
             "line_spacing",
             "line_spacing_pt",
+            "line_spacing_rule",
             "left_indent",
             "right_indent",
             "first_line_indent",
@@ -183,6 +186,7 @@ class Run:
     highlight: str | None = None
     font: str | None = None
     east_asia_font: str | None = None
+    typst_font: str | None = None
     size: float | None = None
     code: bool = False
     link: str | None = None
@@ -191,6 +195,9 @@ class Run:
     footnote: Footnote | None = None
     field: str | None = None
     style_name: str | None = None
+    explicit_spaces: bool = False
+    # None keeps the old preview; an empty string measures the current font.
+    typst_space_font: str | None = None
 
     def has_formatting(self) -> bool:
         return any(
@@ -236,6 +243,7 @@ class Paragraph:
     space_after: float | None = None
     line_spacing: float | None = None
     line_spacing_pt: float | None = None
+    line_spacing_rule: str | None = None
     keep_with_next: bool | None = None
     keep_lines: bool | None = None
     page_break_before: bool | None = None
@@ -245,6 +253,11 @@ class Paragraph:
     quoted: bool = False
     native_cap_height: float | None = None
     native_flow: bool = False
+    word_line_metrics: tuple[float, float] | None = None
+    word_block_spacing: bool = False
+    word_exact_baseline: bool = False
+    word_at_least_edges: tuple[tuple[float, float], ...] = ()
+    word_multiple_edges: tuple[tuple[float, float, float], ...] = ()
 
     def plain_text(self) -> str:
         return "".join(run.text for run in self.runs if run.kind == "text")
@@ -263,6 +276,9 @@ class TableCell:
     width_pt: float | None = None
     row: int = 0
     col: int = 0
+    # Physical continuation cells of a vertical merge may have different
+    # overrides from the anchor. An empty mapping at a row means inheritance.
+    continuation_insets: dict[int, dict[str, float]] = field(default_factory=dict)
 
 
 @dataclass
@@ -276,9 +292,16 @@ class TableBlock:
     autofit: bool = True
     keep_together: bool = False
     cell_margins_pt: float | None = None
+    cell_default_insets: dict[str, float] = field(default_factory=dict)
     space_before: float | None = None
     space_after: float | None = None
     native_text_bounds: bool = False
+    word_row_insets: bool = False
+    word_block_spacing: bool = False
+    word_table_placement: bool = False
+    word_table_indent: float | None = None
+    word_table_style_indent: float | None = None
+    word_table_anchor: str | None = None
     borders: dict[str, str] = field(default_factory=dict)
     column_weights: list[float] = field(default_factory=list)
 
@@ -290,6 +313,9 @@ class ImageBlock:
     align: str = "center"
     space_before: float | None = None
     space_after: float | None = None
+    left_indent: float | None = None
+    right_indent: float | None = None
+    first_line_indent: float | None = None
 
     @property
     def path(self) -> str:
@@ -455,8 +481,11 @@ class Document:
     diagnostics: list[Diagnostic] = field(default_factory=list)
     source: str | None = None
     section_count: int = 1
+    word_compatibility_mode: int | None = None
     default_font: str = "Calibri"
     default_size: float = 11.0
+    default_language: str | None = None
+    default_region: str | None = None
 
     def warn(
         self,

@@ -10,6 +10,7 @@ from docx.oxml.ns import qn
 from docx.shared import Pt
 
 from .model import Block, Paragraph, TableBlock
+from .ooxml import twips
 from .typst_syntax import UnitValue, color_to_rgb, parse_value, split_top_level
 
 
@@ -37,12 +38,16 @@ class TableWriterMixin:
         nrows = len(block.rows)
         table = self._add_table(container, nrows, ncols)
         self._table_gap(container, table, block.space_before)
-        if block.cell_margins_pt is not None:
+        defaults = block.cell_default_insets or (
+            dict.fromkeys(("top", "left", "bottom", "right"), block.cell_margins_pt)
+            if block.cell_margins_pt is not None else {}
+        )
+        if defaults:
             tbl_pr = table._tbl.tblPr
             margins = OxmlElement("w:tblCellMar")
             for edge in ("top", "left", "bottom", "right"):
                 node = OxmlElement("w:" + edge)
-                node.set(qn("w:w"), str(round(block.cell_margins_pt * 20)))
+                node.set(qn("w:w"), str(round(defaults[edge] * 20)))
                 node.set(qn("w:type"), "dxa")
                 margins.append(node)
             look = tbl_pr.find(qn("w:tblLook"))
@@ -65,13 +70,34 @@ class TableWriterMixin:
                 )
         if block.align:
             table.alignment = TABLE_ALIGN_MAP.get(block.align)
-        if block.align in {None, "left"}:
-            # Word aligns left tables by their first cell's text edge. Typst
-            # aligns the table frame; compensate for Word's cell inset.
+        indent_value = block.word_table_indent
+        if not block.word_table_placement and block.align in {None, "left"}:
+            # A native Typst table uses the frame edge. Older Word export
+            # layouts need an inset correction to reproduce that edge.
+            if self.model.word_compatibility_mode != 15:
+                indent_value = block.rows[0][0].insets.get("left", defaults.get("left", 5.4))
+        if block.word_table_placement and indent_value is None:
+            # A selected template can still provide the original table style.
+            # Write a direct override only if the destination cascade differs.
+            style = table.style
+            target_indent = 0.0
+            seen_styles = set()
+            while style is not None and style.style_id not in seen_styles:
+                seen_styles.add(style.style_id)
+                properties = style.element.find(qn("w:tblPr"))
+                setting = properties.find(qn("w:tblInd")) if properties is not None else None
+                if setting is not None:
+                    if setting.get(qn("w:type")) == "dxa":
+                        target_indent = twips(setting.get(qn("w:w")), 0.0)
+                    break
+                style = style.base_style
+            desired = block.word_table_style_indent or 0.0
+            if target_indent != desired:
+                indent_value = desired
+        if indent_value is not None:
             indent = OxmlElement("w:tblInd")
             indent.set(qn("w:type"), "dxa")
-            left_inset = block.rows[0][0].insets.get("left", block.cell_margins_pt if block.cell_margins_pt is not None else 5.4)
-            indent.set(qn("w:w"), str(round(left_inset * 20)))
+            indent.set(qn("w:w"), str(round(indent_value * 20)))
             table._tbl.tblPr.insert_element_before(indent, "w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook")
         if block.stroke is not None:
             self._table_borders(table, block.stroke, block.borders)
@@ -137,6 +163,10 @@ class TableWriterMixin:
                     )
                 except (AttributeError, ValueError, KeyError):
                     tr_pr.append(cant_split)
+        # Legacy scalar tables can opt into visual line-box compensation.
+        # Never mix that approximation with authored four-edge overrides.
+        compensate_scalar = (block.native_text_bounds and block.cell_margins_pt is not None
+                             and not any(cell.insets for row in block.rows for cell in row))
         for row in block.rows:
             for cell in row:
                 target = table.cell(cell.row, cell.col)
@@ -152,8 +182,7 @@ class TableWriterMixin:
                     )
                 self._clear_cell(target)
                 previous_inset = getattr(self, "_cell_inset", 0.0)
-                self._cell_inset = ((cell.insets.get("left", 0) + cell.insets.get("right", 0)) / 2
-                                    if cell.insets else block.cell_margins_pt or 0.0)
+                self._cell_inset = sum(cell.insets.get(edge, defaults.get(edge, 5.4)) for edge in ("left", "right")) / 2
                 self._pending_space = self._pending_block_space = 0.0
                 self._blocks(target, cell.blocks)
                 if cell.blocks and isinstance(cell.blocks[-1], Paragraph) and cell.blocks[-1].native_flow:
@@ -175,13 +204,54 @@ class TableWriterMixin:
                     marker = target.add_paragraph().paragraph_format
                     marker.space_before = marker.space_after = Pt(0)
                     marker.line_spacing = Pt(1)
-                if cell.insets or (block.native_text_bounds and block.cell_margins_pt is not None):
+                if cell.insets or cell.continuation_insets:
+                    self._set_cell_insets(table, target, cell, block.cell_margins_pt)
+                elif compensate_scalar:
                     from .text_bounds import native_cell_padding
-                    native_cell_padding(target, cell.insets or block.cell_margins_pt, compensate=block.native_text_bounds)
+                    native_cell_padding(target, block.cell_margins_pt)
+        if block.keep_together:
+            # cantSplit keeps each row intact, but Word can still break between
+            # rows. Chain explicit keep-together rows up to (not past) the last.
+            for row in table.rows[:-1]:
+                for paragraph in row._tr.iter(qn("w:p")):
+                    paragraph.get_or_add_pPr().get_or_add_keepNext().val = True
         self._pending_space = 0.0
         self._pending_block_space = block.space_after or 0.0
         self.counts["tables"] = self.counts.get("tables", 0) + 1
         self.counts["table_rows"] = self.counts.get("table_rows", 0) + nrows
+
+    @staticmethod
+    def _set_cell_insets(table: Any, target: Any, cell: Any, default: float | None) -> None:
+        # Keep four logical margins separate from Word paragraph line metrics.
+        values = dict(cell.insets)
+        if default is not None and values:
+            values = {edge: values.get(edge, default) for edge in ("top", "left", "bottom", "right")}
+        # Imported Word cells retain their own overrides (including an
+        # inherited continuation, represented by an explicit empty map).
+        # Keep the legacy copy-to-continuations rule for authored Typst tables.
+        targets = [(target._tc, values)]
+        for row_index in range(cell.row + 1, min(cell.row + cell.rowspan, len(table.rows))):
+            col = 0
+            for tc in table.rows[row_index]._tr.tc_lst:
+                if col == cell.col:
+                    targets.append((tc, cell.continuation_insets.get(row_index, values)))
+                    break
+                col += tc.grid_span
+        for tc, values in targets:
+            props = tc.get_or_add_tcPr()
+            for older in props.findall(qn("w:tcMar")):
+                props.remove(older)
+            if not values:
+                continue
+            margins = OxmlElement("w:tcMar")
+            for edge in ("top", "left", "bottom", "right"):
+                if edge not in values:
+                    continue
+                node = OxmlElement("w:" + edge)
+                node.set(qn("w:w"), str(round(values[edge] * 20)))
+                node.set(qn("w:type"), "dxa")
+                margins.append(node)
+            props.insert_element_before(margins, "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
 
     def _table_borders(self, table: Any, stroke: str, overrides: dict[str, str] | None = None, *, cell: bool = False) -> None:
         properties = table._tc.get_or_add_tcPr() if cell else table._tbl.tblPr

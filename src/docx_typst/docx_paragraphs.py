@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import re
+from unicodedata import name as _unicode_name
 from typing import Any, Iterable
 
 from .docx_reader import _diff, _heading_level
@@ -11,7 +13,8 @@ from .ooxml import attr, first, local_name, relationship_target
 
 
 class ParagraphMixin:
-    def _read_paragraph(self, paragraph: Any, part: Any) -> list[Block]:
+    def _read_paragraph(self, paragraph: Any, part: Any, *,
+                        table_ppr: tuple[Any, ...] | None = None) -> list[Block]:
         from .decorations import read_rule
         rule = read_rule(paragraph)
         if rule is not None:
@@ -29,8 +32,29 @@ class ParagraphMixin:
         ppr = self.styles.paragraph_properties(
             paragraph, numbering_level.ppr if numbering_level else None
         )
+        spacing = None
+        if table_ppr is not None:
+            spacing = self.styles.table_paragraph_spacing(
+                paragraph, table_ppr, numbering_level.ppr if numbering_level else None)
+            if spacing:
+                # Table rules may switch between scalar and physical line units.
+                for key in ("line_spacing", "line_spacing_pt", "line_spacing_rule"):
+                    ppr.pop(key, None)
+                ppr.update(spacing)
         style_ppr = self.styles.style_paragraph_properties(style_id)
         direct_ppr = _diff(ppr, style_ppr)
+        # A line rule and its value are one override (their units depend on
+        # the rule). Preserve an explicit override even when its numeric
+        # value is equal to the inherited value.
+        line_keys = ("line_spacing_rule", "line_spacing_pt", "line_spacing")
+        direct_spacing = first(paragraph, "./w:pPr/w:spacing")
+        if table_ppr is not None:
+            for key, edge in (("space_before", "before"), ("space_after", "after")):
+                if attr(direct_spacing, "w:" + edge) is not None and key in ppr:
+                    direct_ppr[key] = ppr[key]
+        if (any(key in direct_ppr for key in line_keys)
+                or any(attr(direct_spacing, name) is not None for name in ("w:line", "w:lineRule"))):
+            direct_ppr.update({key: ppr[key] for key in line_keys if key in ppr})
 
         heading_level = _heading_level(
             style_name, style_id, style_ppr.get("outline_level")
@@ -102,6 +126,20 @@ class ParagraphMixin:
                     bookmarks=bookmarks,
                 )
             )
+        if spacing is not None and getattr(self, "word_table_preview", True):
+            from .text_bounds import word_table_line_metrics
+            typography = self.styles.style_run_properties(style_id)
+            family = typography.get("font") or self._default_font
+            for block in blocks:
+                if (isinstance(block, Paragraph) and spacing.get("line_spacing_rule", "multiple") == "multiple"
+                        and block.runs and all(
+                            run.kind == "break" or (run.kind == "text" and all(
+                                ord(c) < 128 or "LATIN" in _unicode_name(c) for c in run.text)
+                                and not any((run.font, run.size, run.bold is not None, run.italic is not None,
+                                             run.superscript, run.subscript, run.style_name)))
+                            for run in block.runs)):
+                    block.word_line_metrics = word_table_line_metrics(
+                        family, bool(typography.get("bold")), bool(typography.get("italic")))
         self.counts["paragraphs"] += 1
         if heading_level is not None:
             self.counts["headings"] += 1
@@ -128,13 +166,22 @@ class ParagraphMixin:
         if len(image_runs) == 1 and len(runs) == 1 and not has_text:
             image = image_runs[0].image
             if image is not None and self.extract_media and image.path:
-                self.counts["images"] += 1
                 inherited = self.styles.style_paragraph_properties(style_id)
                 effective = {**inherited, **ppr}
-                alignment = image.align if image.floating else effective.get("align", "left")
-                return ImageBlock(image=image, align=alignment or "left",
-                                  space_before=effective.get("space_before"),
-                                  space_after=effective.get("space_after"))
+                # Position of an anchor cannot be inferred from the paragraph's
+                # horizontal alignment or indents.
+                if image.floating:
+                    return ImageBlock(image=image, align="left")
+                alignment = effective.get("align", "left")
+                return ImageBlock(
+                    image=image,
+                    align=alignment if alignment in {"left", "center", "right"} else "left",
+                    space_before=effective.get("space_before", 0.0),
+                    space_after=effective.get("space_after", 0.0),
+                    left_indent=effective.get("left_indent", 0.0),
+                    right_indent=effective.get("right_indent", 0.0),
+                    first_line_indent=effective.get("first_line_indent", 0.0),
+                )
         return Paragraph(
             runs=runs,
             style=style_name,
@@ -159,6 +206,7 @@ class ParagraphMixin:
             space_after=ppr.get("space_after"),
             line_spacing=ppr.get("line_spacing"),
             line_spacing_pt=ppr.get("line_spacing_pt"),
+            line_spacing_rule=ppr.get("line_spacing_rule"),
             keep_with_next=ppr.get("keep_with_next"),
             keep_lines=ppr.get("keep_lines"),
             page_break_before=ppr.get("page_break_before"),
@@ -184,11 +232,16 @@ class ParagraphMixin:
             command = (
                 instruction.strip().split(" ", 1)[0] if instruction.strip() else ""
             ).upper()
+            def page_field(name: str) -> list[Run]:
+                styled = next((run for run in result if run.kind == "text" and run.text.strip()), None)
+                return [replace(styled, kind="field", field=name, text="") if styled is not None
+                        else Run(kind="field", field=name)]
+
             if command == "PAGEREF" and "_dxt_document_end" in instruction:
-                return [Run(kind="field", field="NUMPAGES_PADDED" if '"00"' in instruction else "NUMPAGES")]
+                return page_field("NUMPAGES_PADDED" if '"00"' in instruction else "NUMPAGES")
             if command in {"PAGE", "NUMPAGES", "SECTIONPAGES"}:
                 self.counts["fields"] += 1
-                return [Run(kind="field", field=command, text="")]
+                return page_field(command)
             if command == "HYPERLINK":
                 match = re.search(r'"([^"]+)"', instruction)
                 target = match.group(1) if match else ""

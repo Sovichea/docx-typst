@@ -100,6 +100,11 @@ class InlineParser:
                     consumed = len(call.raw)
                     handled = self._call(call, runs)
                     if not handled:
+                        self.document.warn(
+                            "unresolved_inline_expression", "unsupported", self.location,
+                            source_type=call.name,
+                            reason="inline expression was not evaluated; use literal content or docx-eval",
+                        )
                         if call.body is not None:
                             runs.extend(self.parse(call.body.text))
                         else:
@@ -124,6 +129,14 @@ class InlineParser:
 
     def _call(self, call: TypstCall, runs: list[Run]) -> bool:
         name = call.name
+        if name == "docx-font-view":
+            word = call.arg("word")
+            if not isinstance(word, str) or call.body is None:
+                return False
+            inner = self.parse(call.body.text)
+            _apply(inner, font=word)
+            runs.extend(inner)
+            return True
         if name == "docx-money":
             runs.extend([Run(text=str(call.arg("symbol", "$"))), Run(kind="money-tab"), Run(text=str(call.positional[0]))])
             return True
@@ -137,6 +150,12 @@ class InlineParser:
             return True
         if name == "colbreak":
             runs.append(Run(kind="column-break"))
+            return True
+        if name in {"docx-inline-spaces", "docx-preview-spaces"}:
+            count = call.positional[0] if len(call.positional) == 1 else None
+            if type(count) is not int or not 1 <= count <= 100_000:
+                return False
+            runs.append(Run(text=" " * count, explicit_spaces=True))
             return True
         if name == "h":
             amount = length_to_pt(call.positional[0]) if call.positional else 0.0
@@ -243,10 +262,11 @@ class InlineParser:
                 runs.append(Run(text=call.body.text, code=True))
                 return True
             return False
-        if name == "docx-inline-image":
+        if name in {"docx-inline-image", "image"}:
             image = image_from_call(call)
-            if image is not None:
-                runs.append(Run(kind="image", image=image))
+            if image is None:
+                return False
+            runs.append(Run(kind="image", image=image))
             return True
         if name == "docx-static":
             path = call.arg("path")
@@ -337,9 +357,9 @@ def _apply(runs: list[Run], **kwargs: Any) -> None:
 
 
 def _trim(runs: list[Run]) -> None:
-    if runs and runs[0].kind == "text" and runs[0].text:
+    if runs and runs[0].kind == "text" and runs[0].text and not runs[0].explicit_spaces:
         runs[0].text = runs[0].text.lstrip()
-    if runs and runs[-1].kind == "text" and runs[-1].text:
+    if runs and runs[-1].kind == "text" and runs[-1].text and not runs[-1].explicit_spaces:
         runs[-1].text = runs[-1].text.rstrip()
     runs[:] = [run for run in runs if run.kind != "text" or run.text]
 
@@ -355,6 +375,7 @@ def _merge(runs: list[Run]) -> list[Run]:
             and _same_format(merged[-1], run)
         ):
             merged[-1].text += run.text
+            merged[-1].explicit_spaces |= run.explicit_spaces
         else:
             merged.append(run)
     return merged

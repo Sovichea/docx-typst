@@ -65,6 +65,15 @@ HIGHLIGHT_MAP = {
 }
 
 
+def _apply_line_spacing(fmt: Any, spec: StyleDef | Paragraph) -> None:
+    if spec.line_spacing_rule != "multiple" and spec.line_spacing_pt is not None:
+        fmt.line_spacing = Pt(spec.line_spacing_pt)
+        fmt.line_spacing_rule = (WD_LINE_SPACING.AT_LEAST if spec.line_spacing_rule == "at-least"
+                                 else WD_LINE_SPACING.EXACTLY)
+    elif spec.line_spacing is not None:
+        fmt.line_spacing = spec.line_spacing
+
+
 class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
     def __init__(
         self,
@@ -74,12 +83,14 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         base: Path,
         reference: Path | None = None,
         embed_fonts: bool = False,
+        word_origin: bool = False,
     ):
         self.model = document
         self.output = output
         self.base = base
         self.reference = reference
-        self.embed_fonts = embed_fonts
+        self.font_embedding_policy = ("explicit" if embed_fonts else
+                                      "no-new-word-origin" if word_origin else "legacy-script")
         self.font_report: dict[str, Any] | None = None
         self.doc = load_docx(reference) if reference else load_docx()
         self.counts: dict[str, int] = {}
@@ -93,9 +104,28 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         self._metadata()
         normal = self.model.styles.get("Normal")
         hyphenate = self.model.hyphenate if self.model.hyphenate is not None else bool(normal and normal.justify)
-        hyphenation = OxmlElement("w:autoHyphenation")
+        settings = self.doc.settings.element
+        mode = self.model.word_compatibility_mode
+        if mode in {14, 15}:
+            compat = settings.find(qn("w:compat"))
+            if compat is None:
+                compat = OxmlElement("w:compat")
+                settings.insert_element_before(compat, "w:docVars", "w:rsids", "m:mathPr")
+            existing = [node for node in compat.findall(qn("w:compatSetting"))
+                        if node.get(qn("w:name")) == "compatibilityMode"]
+            config = existing[0] if existing else OxmlElement("w:compatSetting")
+            if not existing:
+                config.set(qn("w:name"), "compatibilityMode")
+                config.set(qn("w:uri"), "http://schemas.microsoft.com/office/word")
+                compat.append(config)
+            config.set(qn("w:val"), str(mode))
+        hyphenation = settings.find(qn("w:autoHyphenation"))
+        if hyphenation is None:
+            hyphenation = OxmlElement("w:autoHyphenation")
+            settings.insert_element_before(hyphenation, "w:consecutiveHyphenLimit", "w:hyphenationZone",
+                                           "w:doNotHyphenateCaps", "w:defaultTabStop")
         hyphenation.set(qn("w:val"), "1" if hyphenate else "0")
-        self.doc.settings.element.append(hyphenation)
+        self._document_language()
         self._styles()
         first = self.doc.sections[0]
         self._page(first, self.model.page)
@@ -118,7 +148,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         attach_sources(self)
         self.output.parent.mkdir(parents=True, exist_ok=True)
         from .font_embedding import embed_document_fonts, embed_script_fonts
-        if self.embed_fonts:
+        if self.font_embedding_policy == "explicit":
             families = {self.model.default_font} | getattr(self, "_script_fonts", set())
             parts = [self.doc.element]
             parts.extend(part.element for part in self.doc.part.related_parts.values()
@@ -132,7 +162,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
                 for node in part.iter(qn("w:rFonts")):
                     families.update(node.get(qn("w:" + key)) for key in ("ascii", "hAnsi", "cs", "eastAsia"))
             self.font_report = embed_document_fonts(self.doc, {name for name in families if name})
-        else:
+        elif self.font_embedding_policy == "legacy-script":
             embed_script_fonts(self.doc, getattr(self, "_script_fonts", set()))
         self.doc.save(self.output)
         return self.model
@@ -148,6 +178,30 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         properties.keywords = metadata.keywords or ""
         properties.comments = metadata.comments or ""
         properties.category = metadata.category or ""
+
+    def _document_language(self) -> None:
+        language = self.model.default_language
+        if not language:
+            return
+        styles = self.doc.styles.element
+        defaults = styles.find(qn("w:docDefaults"))
+        if defaults is None:
+            defaults = OxmlElement("w:docDefaults")
+            styles.insert(0, defaults)
+        rpr_default = defaults.find(qn("w:rPrDefault"))
+        if rpr_default is None:
+            rpr_default = OxmlElement("w:rPrDefault")
+            defaults.insert(0, rpr_default)
+        rpr = rpr_default.find(qn("w:rPr"))
+        if rpr is None:
+            rpr = OxmlElement("w:rPr")
+            rpr_default.append(rpr)
+        node = rpr.find(qn("w:lang"))
+        if node is None:
+            node = OxmlElement("w:lang")
+            rpr.insert_element_before(node, "w:eastAsianLayout", "w:specVanish", "w:oMath")
+        locale = f"{language}-{self.model.default_region}" if self.model.default_region else language
+        node.set(qn("w:val"), locale)
 
     def _styles(self) -> None:
         for name, spec in self.model.styles.items():
@@ -237,10 +291,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         if spec.space_after is not None or spec.word_after is not None:
             value = spec.word_after if spec.word_after is not None else spec.space_after
             paragraph.space_after = Pt(value)
-        if spec.line_spacing_pt is not None:
-            paragraph.line_spacing = Pt(spec.line_spacing_pt)
-        elif spec.line_spacing is not None:
-            paragraph.line_spacing = spec.line_spacing
+        _apply_line_spacing(paragraph, spec)
         if spec.left_indent is not None:
             paragraph.left_indent = Pt(spec.left_indent)
         if spec.right_indent is not None:
@@ -389,7 +440,8 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         spec = self.model.styles.get(block.style or "Normal")
         if weak and spec is not None and spec.word_before is not None:
             weak = spec.word_before
-        if weak and block.native_cap_height is not None and block.line_spacing_pt is not None:
+        if (weak and block.native_cap_height is not None and block.line_spacing_pt is not None
+                and block.line_spacing_rule != "at-least"):
             # A standalone native text block starts at the cap edge and ends
             # at its final baseline. Word includes the whole first line box;
             # account for that box in the automatic gap, without changing its
@@ -438,11 +490,13 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
             if line is None:
                 line = paragraph.style.paragraph_format.line_spacing
                 rule = paragraph.style.paragraph_format.line_spacing_rule
-            if rule == WD_LINE_SPACING.EXACTLY:
+            explicit_rule = block.line_spacing_rule or (spec.line_spacing_rule if spec else None)
+            if rule == WD_LINE_SPACING.EXACTLY and explicit_rule != "exact":
                 paragraph.paragraph_format.line_spacing = line
                 paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
-            if not paragraph.text.strip():
-                # An image-only line has no text baseline to preserve.
+            if not paragraph.text.strip() and explicit_rule is None:
+                # An image-only line has no text baseline to preserve unless
+                # the source explicitly specifies a Word line box.
                 paragraph.paragraph_format.line_spacing = 1.0
                 for image_run in paragraph.runs:
                     image_run.font.size = Pt(1)
@@ -484,10 +538,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
             fmt.space_before = Pt(block.space_before)
         if block.space_after is not None:
             fmt.space_after = Pt(block.space_after)
-        if block.line_spacing_pt is not None:
-            fmt.line_spacing = Pt(block.line_spacing_pt)
-        elif block.line_spacing is not None:
-            fmt.line_spacing = block.line_spacing
+        _apply_line_spacing(fmt, block)
         if block.indent_left is not None:
             fmt.left_indent = Pt(block.indent_left)
         if block.indent_right is not None:
@@ -504,7 +555,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
     # -- runs ------------------------------------------------------------
 
     def _run(self, paragraph: Any, run: Run) -> None:
-        if run.kind == "text" and not run.text.strip():
+        if run.kind == "text" and not run.text.strip() and not run.explicit_spaces:
             if paragraph._p.xpath("./w:r[last()]/w:br"):
                 return
         if run.kind == "break":
@@ -709,7 +760,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         if warning:
             self.model.warn(
                 "svg_rasterization",
-                "approximated",
+                "unsupported",
                 "output",
                 source_type="SVG",
                 fallback="SVG omitted",
