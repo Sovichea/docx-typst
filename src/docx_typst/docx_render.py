@@ -709,7 +709,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         if warning:
             self.model.warn(
                 "svg_rasterization",
-                "approximated",
+                "unsupported",
                 "output",
                 source_type="SVG",
                 fallback="SVG omitted",

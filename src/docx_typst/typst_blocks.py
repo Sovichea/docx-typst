@@ -21,7 +21,7 @@ from .model import (
     TableCell,
     UnsupportedBlock,
 )
-from .typst_syntax import Content, TypstCall, UnitValue, color_to_rgb, length_to_pt
+from .typst_syntax import Content, Identifier, TypstCall, UnitValue, color_to_rgb, length_to_pt
 from .typst_values import image_from_call, string_value, stroke_value
 
 
@@ -52,6 +52,46 @@ def _relative_widths(
 
 
 class BlockBuilderMixin:
+    def _visible_loss(self, issue: str, location: str, call: TypstCall, reason: str) -> None:
+        self.document.warn(
+            issue, "unsupported", getattr(self, "_call_location", None) or location,
+            source_type=call.name, reason=reason,
+            expected_loss="visible content was not reliably converted",
+        )
+
+    def _native_columns(self, call: TypstCall, location: str) -> tuple[int, Any]:
+        value = call.arg("columns", 1)
+        if isinstance(value, list) and value:
+            return len(value), value
+        if isinstance(value, UnitValue) or value == Identifier("auto"):
+            return 1, [value] if isinstance(value, UnitValue) else None
+        if type(value) is int and value > 0:
+            return value, None
+        self._visible_loss("unresolved_tracks", location, call, "grid or table tracks need explicit values")
+        return 1, None
+
+    def _native_cells(self, call: TypstCall, location: str) -> list[Content]:
+        cells = []
+        dropped = 0
+        for item in call.positional:
+            if isinstance(item, Content):
+                cells.append(item)
+            elif isinstance(item, str):
+                from .typst_syntax import typst_escape
+                cells.append(Content(typst_escape(item)))
+            elif isinstance(item, TypstCall) and item.name in {"text", "strong", "emph", "align", "image"}:
+                cells.append(Content("#" + item.raw))
+            elif item is None:
+                cells.append(Content(""))
+            else:
+                dropped += 1
+        if dropped:
+            self._visible_loss(
+                "unresolved_cells", location, call,
+                f"{dropped} unresolved cell argument(s); use docx-eval or explicit docx-table cells",
+            )
+        return cells
+
     def _call_block(self, call: TypstCall, location: str) -> Block | list[Block] | None:
         name = call.name
         if name == "docx-settings":
@@ -144,6 +184,10 @@ class BlockBuilderMixin:
             return UnsupportedBlock(kind=kind, text=string_value(call.arg("detail")) or "")
         if name == "pagebreak":
             return PageBreak()
+        if name == "linebreak":
+            return Paragraph(runs=[Run(kind="break")])
+        if name == "parbreak":
+            return Paragraph()
         if name in {"v", "vertical-space"}:
             value = call.positional[0] if call.positional else 0
             height = length_to_pt(value)
@@ -169,8 +213,11 @@ class BlockBuilderMixin:
             return self._figure(call, location)
         if name == "image":
             image = image_from_call(call)
+            if image is None:
+                self._visible_loss("unresolved_image", location, call, "image path is not a literal asset")
+                return None
             return ImageBlock(image=image, space_before=self._paragraph_spacing,
-                              space_after=self._paragraph_spacing) if image is not None else None
+                              space_after=self._paragraph_spacing)
         if name in {"block", "align", "pad", "box", "place", "quote"}:
             if call.body is None:
                 return None
@@ -228,7 +275,7 @@ class BlockBuilderMixin:
             except (TypeError, ValueError):
                 self._pending_page_number_start = 1
             return None
-        if name == "docx-anchor":
+        if name in {"docx-anchor", "assert", "metadata", "hide"}:
             return None
         if name in {
             "text",
@@ -255,13 +302,17 @@ class BlockBuilderMixin:
         if call.body is not None:
             self.document.warn(
                 "typst_function",
-                "approximated",
+                "unsupported",
                 location,
                 source_type=name,
                 fallback="function body flattened into paragraphs",
                 reason="the static subset does not evaluate user-defined functions",
             )
             return self._parse_blocks(call.body.text, location)
+        self._visible_loss(
+            "unresolved_visible_expression", location, call,
+            "body expression is outside the editable subset; use docx-eval or docx-static",
+        )
         return None
 
     def _text_line_height(self, font: Any, size: float) -> float | None:
@@ -324,6 +375,10 @@ class BlockBuilderMixin:
         caption = call.arg("caption")
         if isinstance(caption, Content):
             block.caption = self._parse_blocks(caption.text, location + ":caption")
+        elif isinstance(caption, str):
+            block.caption = [Paragraph(runs=[Run(text=caption)])]
+        elif caption is not None:
+            self._visible_loss("unresolved_caption", location, call, "figure caption is not literal content")
         return block
 
     def _static_block(self, call: TypstCall, location: str) -> Block | list[Block] | None:
@@ -389,7 +444,7 @@ class BlockBuilderMixin:
         if isinstance(cells_value, list):
             cells = [item for item in cells_value if isinstance(item, Content)]
         if not cells:
-            cells = [item for item in call.positional if isinstance(item, Content)]
+            cells = self._native_cells(call, location)
         if not cells:
             return None
         merge_map: dict[tuple[int, int], tuple[int, int]] = {}
@@ -488,15 +543,12 @@ class BlockBuilderMixin:
 
     def _native_table(self, call: TypstCall, location: str) -> TableBlock | None:
         settings = {**self._table_settings, **call.named}
-        columns_value = call.arg("columns", 1)
-        ncols = len(columns_value) if isinstance(columns_value, list) else int(
-            columns_value or 1
-        )
+        ncols, columns_value = self._native_columns(call, location)
         gutter = length_to_pt(call.arg("column-gutter"), 0.0)
         page = self._current_page
         available = self._layout_width or (page.width_pt - page.margin_left - page.margin_right)
         widths = _relative_widths(columns_value, total=available, gutter=gutter)
-        cells = [item for item in call.positional if isinstance(item, Content)]
+        cells = self._native_cells(call, location)
         if not cells:
             return None
         rows: list[list[TableCell]] = []
@@ -537,17 +589,14 @@ class BlockBuilderMixin:
                 block.align = "justify" if justify else "left"
 
     def _native_grid(self, call: TypstCall, location: str) -> TableBlock | None:
-        columns_value = call.arg("columns", 1)
-        ncols = len(columns_value) if isinstance(columns_value, list) else int(
-            columns_value or 1
-        )
+        ncols, columns_value = self._native_columns(call, location)
         gutter = length_to_pt(call.arg("column-gutter"), 0.0)
         page = self._current_page
         available = self._layout_width or (page.width_pt - page.margin_left - page.margin_right)
         widths = _relative_widths(columns_value, total=available, gutter=gutter)
         if widths is None:
             widths = [(available - gutter * (ncols - 1)) / ncols] * ncols
-        cells = [item for item in call.positional if isinstance(item, Content)]
+        cells = self._native_cells(call, location)
         if not cells:
             return None
         rows: list[list[TableCell]] = []
@@ -617,10 +666,20 @@ class BlockBuilderMixin:
             if isinstance(item, TypstCall) and item.name == "image":
                 image = image_from_call(item)
                 break
-        if image is None:
+        block = ImageBlock(image=image) if image is not None else None
+        if block is None and call.body is not None:
+            # Preserve a single nested image, including a simple align wrapper.
+            children = self._parse_blocks(call.body.text, location + ":figure")
+            if len(children) == 1 and isinstance(children[0], ImageBlock):
+                block = children[0]
+        if block is None:
+            self._visible_loss("unresolved_figure", location, call, "figure could not be represented as a single image")
             return None
-        block = ImageBlock(image=image)
         caption = call.arg("caption")
         if isinstance(caption, Content):
             block.caption = self._parse_blocks(caption.text, location + ":caption")
+        elif isinstance(caption, str):
+            block.caption = [Paragraph(runs=[Run(text=caption)])]
+        elif caption is not None:
+            self._visible_loss("unresolved_caption", location, call, "figure caption is not literal content")
         return block

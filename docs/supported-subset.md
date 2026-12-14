@@ -197,3 +197,20 @@ binary parts, shared across source paths. Typst text stays inline. Import accept
 both version-1 inline dependencies and version-2 references, resolving assets
 by hash across Word part renames. Missing or changed original asset bytes disable
 exact source restoration and produce a diagnostic instead of stale recovery.
+
+## Strict export and visible-content loss
+
+Use `typst-to-docx main.typ --strict` (or `docx-typst to-docx main.typ --strict`)
+to reject detected content omissions. The conversion report includes a location,
+the unresolved expression or asset type, and a reason. A rejected strict run sets
+`status: "rejected"` and does not publish a new DOCX or overwrite a previous one.
+Ordinary export can still write a draft with these diagnostics.
+
+Resolve dynamic values and editable tables with `docx-eval`; use explicit
+`docx-settings` for Word headers and footers, and bounded `docx-static` for artwork
+outside the editable subset. Literal scalar column tracks (e.g. `columns: 1fr`)
+and simple figures containing one image inside alignment wrappers are supported.
+Caption text is editable; native automatic figure labels and placement are not guaranteed.
+
+Strict mode checks known parser and writer loss paths, not full semantic or visual
+equivalence. Compare Word-rendered pages with the original before sending a quotation.

@@ -107,6 +107,14 @@ class TypstParser(BlockBuilderMixin):
                     content = content[: style_span[0]] + "\n" * (
                         content[: style_span[1]].count("\n")
                     ) + content[style_span[1] :]
+        if re.search(r"(?m)^\s*#show\s*:\s*(?!docx-document\b)[\w-]+", self.text) and not re.search(
+            r"(?m)^\s*#docx-settings\s*\(", self.text
+        ):
+            self.document.warn(
+                "opaque_document_template", "unsupported", "document preamble",
+                reason="document-wide Typst show rule needs explicit docx-settings for Word page furniture",
+                expected_loss="headers, footers or page layout may not carry over",
+            )
         self._current_page = self.document.page
         self.document.blocks = self._parse_blocks(content, "body")
         if "Normal" not in self.document.styles:
@@ -314,7 +322,14 @@ class TypstParser(BlockBuilderMixin):
 
                 call = parse_call_at(text, i + indent + 1)
                 if call is not None:
-                    block = self._call_block(call, location)
+                    # Keep the local line number in loss diagnostics without
+                    # changing the semantic location used by the writer.
+                    previous = getattr(self, "_call_location", None)
+                    self._call_location = f"{location}:line:{text.count(chr(10), 0, i) + 1}"
+                    try:
+                        block = self._call_block(call, location)
+                    finally:
+                        self._call_location = previous
                     if block is not None:
                         if isinstance(block, list):
                             blocks.extend(block)

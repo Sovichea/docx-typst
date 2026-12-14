@@ -100,6 +100,11 @@ class InlineParser:
                     consumed = len(call.raw)
                     handled = self._call(call, runs)
                     if not handled:
+                        self.document.warn(
+                            "unresolved_inline_expression", "unsupported", self.location,
+                            source_type=call.name,
+                            reason="inline expression was not evaluated; use literal content or docx-eval",
+                        )
                         if call.body is not None:
                             runs.extend(self.parse(call.body.text))
                         else:
@@ -243,10 +248,11 @@ class InlineParser:
                 runs.append(Run(text=call.body.text, code=True))
                 return True
             return False
-        if name == "docx-inline-image":
+        if name in {"docx-inline-image", "image"}:
             image = image_from_call(call)
-            if image is not None:
-                runs.append(Run(kind="image", image=image))
+            if image is None:
+                return False
+            runs.append(Run(kind="image", image=image))
             return True
         if name == "docx-static":
             path = call.arg("path")

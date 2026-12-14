@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from . import __version__
@@ -34,54 +36,64 @@ def convert(
     for warning in static_warnings:
         document.warn(
             str(warning.get("issue", "docx_static")),
-            str(warning.get("outcome", "approximated")),
+            "unsupported",
             str(warning.get("location", source.name)),
             reason=str(warning.get("reason", "")),
         )
-    writer = DocxWriter(
-        document,
-        output_path,
-        base=source.parent,
-        reference=Path(reference) if reference else None,
-        embed_fonts=embed_fonts,
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    stage = (
+        TemporaryDirectory(prefix=".docx-candidate-", dir=output_path.parent)
+        if strict else nullcontext(output_path.parent)
     )
-    writer.source_text = source.read_text(encoding="utf-8")
-    writer.write()
-
-    status = "completed"
-    if any(
-        item.outcome in {"approximated", "unsupported", "skipped"}
-        for item in document.diagnostics
-    ):
-        status = "completed_with_warnings"
-    counts = dict(writer.counts)
-    counts["styles"] = len(document.styles)
-    counts["sections"] = counts.get("sections", 0) or 1
-    counts["unsupported"] = sum(
-        1 for item in document.diagnostics if item.outcome == "unsupported"
-    )
-    report = {
-        "source_typ": source.name,
-        "output_file": output_path.name,
-        "generator": f"docx-typst {__version__}",
-        "status": status,
-        "counts": counts,
-        "page": document.page.as_dict(),
-        "diagnostics": [item.as_dict() for item in document.diagnostics],
-        "styles": sorted(document.styles),
-        "computed_values": sorted(computed_values),
-    }
-    if writer.font_report is not None:
-        report["font_embedding"] = writer.font_report
-    report_path = output_path.parent / "conversion_report.json"
-    report_path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    if strict and any(item.outcome == "unsupported" for item in document.diagnostics):
-        raise RuntimeError(
-            "strict conversion found unsupported Typst content; see conversion_report.json"
+    with stage as folder:
+        candidate = Path(folder) / output_path.name
+        writer = DocxWriter(
+            document,
+            candidate,
+            base=source.parent,
+            reference=Path(reference) if reference else None,
+            embed_fonts=embed_fonts,
         )
-    return report
+        writer.source_text = source.read_text(encoding="utf-8")
+        writer.write()
+
+        status = "completed"
+        if any(
+            item.outcome in {"approximated", "unsupported", "skipped"}
+            for item in document.diagnostics
+        ):
+            status = "completed_with_warnings"
+        counts = dict(writer.counts)
+        counts["styles"] = len(document.styles)
+        counts["sections"] = counts.get("sections", 0) or 1
+        counts["unsupported"] = sum(
+            1 for item in document.diagnostics if item.outcome == "unsupported"
+        )
+        blocked = strict and counts["unsupported"] > 0
+        report = {
+            "source_typ": source.name,
+            "output_file": output_path.name,
+            "generator": f"docx-typst {__version__}",
+            "status": "rejected" if blocked else status,
+            "counts": counts,
+            "page": document.page.as_dict(),
+            "diagnostics": [item.as_dict() for item in document.diagnostics],
+            "styles": sorted(document.styles),
+            "computed_values": sorted(computed_values),
+        }
+        if writer.font_report is not None:
+            report["font_embedding"] = writer.font_report
+        report_path = output_path.parent / "conversion_report.json"
+        report_path.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        if blocked:
+            raise RuntimeError(
+                "strict conversion found content loss; DOCX not published. See conversion_report.json"
+            )
+        if strict:
+            candidate.replace(output_path)
+        return report
 
 
 def main() -> None:
