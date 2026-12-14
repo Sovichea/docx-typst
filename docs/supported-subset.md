@@ -333,3 +333,15 @@ names explicit and DOCX re-export retains the original Word declaration. The
 option reconstructs the project rather than rewriting a packaged source snapshot.
 It is opt-in, requires the bundled template, and neither installs fonts nor
 automatically detects which family Word rendered. Normal line breaking still applies.
+
+Word may use a different face for ordinary spaces and for visible glyphs within
+the same nominal font run. When that difference has been verified in a Word PDF,
+optionally supply both preview mappings:
+
+    docx-to-typst source.docx --output project --render-font "Siemreap=DaunPenh" --render-space-font "Siemreap=Cambria"
+
+The space mapping affects the preview only. In affected paragraphs, preserved
+space runs and spaces at run boundaries use the active font's measured space
+width instead of a fixed 3 pt. A single interior space can still wrap normally.
+The original Word space count and fonts are retained on export. Do not assume
+these particular fallback faces apply to every machine or document.

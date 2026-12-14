@@ -31,9 +31,11 @@ def render_font_pair(value: str) -> tuple[str, str]:
     return word.strip(), visual.strip()
 
 
-def _apply_render_fonts(document, mapping: dict[str, str]) -> dict[str, int]:
+def _apply_render_fonts(document, mapping: dict[str, str], space_mapping: dict[str, str]):
     by_name = {name.casefold(): (name, face) for name, face in mapping.items()}
+    space_by_name = {name.casefold(): (name, face) for name, face in space_mapping.items()}
     counts: Counter[str] = Counter()
+    spaces: Counter[str] = Counter()
 
     def replacement(name: str | None) -> str | None:
         if name is not None and name.casefold() in by_name:
@@ -48,8 +50,19 @@ def _apply_render_fonts(document, mapping: dict[str, str]) -> dict[str, int]:
                 spec = document.styles.get(block.style or "Normal")
                 if spec is not None and spec.typst_font is not None:
                     block.word_line_metrics = None
-                for run in block.runs:
+                default_font = (spec.font if spec is not None else None) or document.default_font
+                mapped = [
+                    space_by_name.get((run.font or default_font or "").casefold())
+                    if run.kind == "text" and " " in run.text else None
+                    for run in block.runs
+                ] if space_by_name else [None] * len(block.runs)
+                measure_spaces = any(mapped)
+                for run, entry in zip(block.runs, mapped):
                     run.typst_font = replacement(run.font)
+                    if measure_spaces and run.kind == "text":
+                        run.typst_space_font = entry[1] if entry else ""
+                        if entry:
+                            spaces[entry[0]] += run.text.count(" ")
                     if run.footnote:
                         walk(run.footnote.blocks)
             elif isinstance(block, TableBlock):
@@ -66,7 +79,7 @@ def _apply_render_fonts(document, mapping: dict[str, str]) -> dict[str, int]:
         spec.typst_font = replacement(spec.font)
     for blocks in (document.blocks, document.header, document.footer):
         walk(blocks)
-    return dict(counts)
+    return counts, spaces
 
 
 def convert(
@@ -80,8 +93,9 @@ def convert(
     restore_source: bool = True,
     extract_fonts: bool = False,
     render_fonts: dict[str, str] | None = None,
+    render_space_fonts: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    if render_fonts and template is not None:
+    if (render_fonts or render_space_fonts) and template is not None:
         raise ValueError("render font substitutions require the bundled Typst template")
     source_path = Path(source)
     output_path = Path(output)
@@ -97,10 +111,14 @@ def convert(
     document = reader.read()
     from .roundtrip_source import restored_entry
     original = (restored_entry(reader, document)
-                if restore_source and extract_media and keep_empty and template is None and not render_fonts else None)
-    render_counts = _apply_render_fonts(document, render_fonts) if render_fonts else {}
+                if restore_source and extract_media and keep_empty and template is None
+                and not (render_fonts or render_space_fonts) else None)
+    render_counts, space_counts = (_apply_render_fonts(document, render_fonts or {}, render_space_fonts or {})
+                                   if render_fonts or render_space_fonts else ({}, {}))
     font_views = [{"word": name, "typst": face, "occurrences": render_counts.get(name, 0)}
                   for name, face in (render_fonts or {}).items()]
+    space_views = [{"word": name, "typst": face, "spaces": space_counts.get(name, 0)}
+                   for name, face in (render_space_fonts or {}).items()]
     if template is None and original is None:
         from .text_bounds import set_word_explicit_cell_edges
 
@@ -160,6 +178,8 @@ def convert(
         manifest["embedded_fonts"] = fonts
     if font_views:
         manifest["render_font_substitutions"] = font_views
+    if space_views:
+        manifest["render_space_font_substitutions"] = space_views
     (output_path / "asset_manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -182,6 +202,8 @@ def convert(
     }
     if font_views:
         report["render_font_substitutions"] = font_views
+    if space_views:
+        report["render_space_font_substitutions"] = space_views
     if extract_fonts:
         report["embedded_fonts"] = fonts
         if reader.counts["fonts_skipped"]:
@@ -216,6 +238,8 @@ def main() -> None:
                         help="extract eligible embedded fonts to project-local assets/fonts")
     parser.add_argument("--render-font", type=render_font_pair, action="append", metavar="WORD=TYPST",
                         help="use a replacement in the Typst render but retain the declared Word font")
+    parser.add_argument("--render-space-font", type=render_font_pair, action="append", metavar="WORD=TYPST",
+                          help="set the preview font for ordinary spaces in runs of a Word font")
     parser.add_argument("--no-media", action="store_true", help="do not extract images")
     parser.add_argument(
         "--drop-empty",
@@ -237,6 +261,7 @@ def main() -> None:
         restore_source=not args.reconstruct,
         extract_fonts=args.extract_fonts,
         render_fonts=dict(args.render_font or []),
+        render_space_fonts=dict(args.render_space_font or []),
     )
     counts = report["counts"]
     print(

@@ -151,7 +151,7 @@ class InlineParser:
         if name == "colbreak":
             runs.append(Run(kind="column-break"))
             return True
-        if name == "docx-inline-spaces":
+        if name in {"docx-inline-spaces", "docx-preview-spaces"}:
             count = call.positional[0] if len(call.positional) == 1 else None
             if type(count) is not int or not 1 <= count <= 100_000:
                 return False

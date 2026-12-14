@@ -196,6 +196,8 @@ class Run:
     field: str | None = None
     style_name: str | None = None
     explicit_spaces: bool = False
+    # None keeps the old preview; an empty string measures the current font.
+    typst_space_font: str | None = None
 
     def has_formatting(self) -> bool:
         return any(

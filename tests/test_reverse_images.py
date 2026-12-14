@@ -113,3 +113,68 @@ def test_word_roundtrip_preserves_multiple_spaces_and_format_at_inline_images(tm
     for idx in (i-1, i+1, j-1):
         assert p.runs[idx]._r.xpath("./w:t")[0].get(qn("xml:space")) == "preserve"
     assert [(x.width.pt,x.height.pt) for x in d.inline_shapes] == [(20,32)] * 3
+
+def test_preview_space_font_preserves_word_runs_and_space_count(tmp_path: Path):
+    from docx_typst import typst_to_docx
+
+    image = tmp_path / "inline.png"
+    Image.new("RGB", (20, 32), "blue").save(image)
+    word = Document()
+    p = word.add_paragraph()
+    p.add_run("Latin ")
+    r = p.add_run("\u1780\u1781 \u1780\u1781  ")
+    r.font.name = "Siemreap"
+    r.font.size = Pt(12)
+    p.add_run().add_picture(str(image), width=Pt(20), height=Pt(32))
+    p.add_run(" end")
+    word.add_paragraph("Unmapped text stays the same")
+    original = tmp_path / "source.docx"
+    word.save(original)
+
+    options = dict(strict=True, render_fonts={"Siemreap": "DaunPenh"})
+    convert(original, tmp_path / "baseline", **options)
+    mapped = tmp_path / "mapped"
+    report = convert(original, mapped, **options, render_space_fonts={"Siemreap": "Cambria"})
+    assert report["render_space_font_substitutions"] == [
+        {"word": "Siemreap", "typst": "Cambria", "spaces": 3}]
+    source = (mapped / "main.typ").read_text(encoding="utf8")
+    assert '#docx-preview-spaces(1, font: "Cambria", fixed: false)' in source
+    assert '#docx-preview-spaces(2, font: "Cambria")' in source
+    assert 'Latin#docx-preview-spaces(1)#docx-font-view' in source
+    assert 'Unmapped text stays the same' in source
+    assert typst.compile(mapped / "main.typ").startswith(b"%PDF")
+
+    outputs = []
+    for folder in [tmp_path / "baseline", mapped]:
+        target = folder / "roundtrip.docx"
+        typst_to_docx(folder / "main.typ", target, strict=True)
+        p = Document(target).paragraphs[0]
+        outputs.append([(r.text, r.font.name, r.font.size, bool(r._r.xpath("./w:drawing"))) for r in p.runs])
+    assert outputs[0] == outputs[1]
+
+
+def test_preview_inner_space_keeps_ordinary_line_breaking(tmp_path: Path):
+    import json
+    template = Path(__file__).resolve().parents[1] / "src/docx_typst/template.typ"
+    (tmp_path / "template.typ").write_bytes(template.read_bytes())
+    source = tmp_path / "main.typ"
+    source.write_text(
+        """#import "template.typ": *
+#set text(font: "Libertinus Serif", size: 11pt)
+#context {
+  let plain = [Alpha Beta]
+  let trial = [Alpha#docx-preview-spaces(1, font: "Libertinus Serif", fixed: false)Beta]
+  let width = measure([Alpha]).width + 0.5pt
+  metadata((
+    plain: measure(plain, width: width).height / 1pt,
+    trial: measure(trial, width: width).height / 1pt,
+    one: measure(plain).height / 1pt,
+    single: measure(docx-preview-spaces(1, font: "Libertinus Serif")).width / 1pt,
+    pair: measure(docx-preview-spaces(2, font: "Libertinus Serif")).width / 1pt,
+  ))
+}
+""", encoding="utf8")
+    value = json.loads(typst.query(str(source), "metadata", field="value", one=True))
+    assert value["trial"] == value["plain"] > value["one"]
+    assert abs(value["pair"] - 2 * value["single"]) < 0.01
+    assert value["single"] > 0

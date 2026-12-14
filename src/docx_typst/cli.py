@@ -67,6 +67,8 @@ def main() -> None:
                           help="extract eligible embedded fonts to project-local assets/fonts")
     to_typst.add_argument("--render-font", type=render_font_pair, action="append", metavar="WORD=TYPST",
                           help="use a replacement in the Typst render but retain the declared Word font")
+    to_typst.add_argument("--render-space-font", type=render_font_pair, action="append", metavar="WORD=TYPST",
+                          help="set the preview font for ordinary spaces in runs of a Word font")
     to_typst.add_argument("--reconstruct", action="store_true", help="rebuild from Word instead of restoring unchanged packaged source")
 
     to_docx = commands.add_parser("to-docx", help="convert Typst to DOCX")
@@ -104,6 +106,7 @@ def main() -> None:
             args.input_docx, args.output, strict=args.strict, restore_source=not args.reconstruct,
             extract_fonts=args.extract_fonts,
             render_fonts=dict(args.render_font or []),
+            render_space_fonts=dict(args.render_space_font or []),
         )
         print(f"Created {args.output / 'main.typ'} ({report['status']})")
         return

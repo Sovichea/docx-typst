@@ -208,7 +208,8 @@ def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = Fa
         return f"#docx-math({typst_string(run.text)})"
     if not run.text:
         return ""
-    content = _render_text(run.text, keep_leading=keep_leading, keep_trailing=keep_trailing)
+    content = _render_text(run.text, keep_leading=keep_leading, keep_trailing=keep_trailing,
+                           space_font=run.typst_space_font)
     if run.code:
         content = f"#raw({typst_string(run.text)})"
     if run.style_name and run.style_name.lower() in {"strong", "emphasis"}:
@@ -253,7 +254,8 @@ def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = Fa
     return content
 
 
-def _render_text(text: str, *, keep_leading: bool = False, keep_trailing: bool = False) -> str:
+def _render_text(text: str, *, keep_leading: bool = False, keep_trailing: bool = False,
+                 space_font: str | None = None) -> str:
     lines = text.split("\n")
     rendered: list[str] = []
     for index, line in enumerate(lines):
@@ -261,11 +263,13 @@ def _render_text(text: str, *, keep_leading: bool = False, keep_trailing: bool =
             rendered.append("#linebreak()")
         rendered.append(_render_spaces(
             line, keep_leading=keep_leading and index == 0,
-            keep_trailing=keep_trailing and index == len(lines) - 1))
+            keep_trailing=keep_trailing and index == len(lines) - 1,
+            space_font=space_font))
     return "".join(rendered)
 
 
-def _render_spaces(line: str, *, keep_leading: bool = False, keep_trailing: bool = False) -> str:
+def _render_spaces(line: str, *, keep_leading: bool = False, keep_trailing: bool = False,
+                   space_font: str | None = None) -> str:
     if not line:
         return ""
     parts: list[str] = []
@@ -275,9 +279,15 @@ def _render_spaces(line: str, *, keep_leading: bool = False, keep_trailing: bool
         if before:
             parts.append(typst_escape(before))
         spaces = match.group()
-        if (keep_leading and match.start() == 0) or (keep_trailing and match.end() == len(line)):
+        boundary = (keep_leading and match.start() == 0) or (keep_trailing and match.end() == len(line))
+        interior = len(spaces) == 1 and match.start() > 0 and match.end() < len(line)
+        if space_font is not None and (space_font or boundary or not interior):
+            face = f", font: {typst_string(space_font)}" if space_font else ""
+            mode = ", fixed: false" if interior and not boundary else ""
+            parts.append(f"#docx-preview-spaces({len(spaces)}{face}{mode})")
+        elif boundary:
             parts.append(f"#docx-inline-spaces({len(spaces)})")
-        elif len(spaces) == 1 and match.start() > 0 and match.end() < len(line):
+        elif interior:
             parts.append(" ")
         else:
             amount = len(spaces) * 3

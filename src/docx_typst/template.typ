@@ -14,6 +14,19 @@
   if render != none { text(font: render, body) } else { body }
 }
 
+// Preview-only spacing. Reverse conversion reconstructs ordinary spaces,
+// ignoring the visual font and fixed advance.
+#let docx-preview-spaces(count, font: none, fixed: true) = {
+  if not fixed {
+    if font == none { text(" " * count) } else { text(font: font, " " * count) }
+  } else {
+    context {
+      let sample = if font == none { text("\u{a0}") } else { text(font: font, "\u{a0}") }
+      h(count * measure(sample).width)
+    }
+  }
+}
+
 #let docx-align(name) = {
   if type(name) != str { name }
   else if name == "center" { center }
