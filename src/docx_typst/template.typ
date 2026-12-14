@@ -35,6 +35,12 @@
   else { 7pt }
 }
 
+// Word specifies physical distances from the page edges. Typst's ascent
+// and descent are relative to body boundaries, so use the full margin region
+// and align the flowing story to the appropriate edge.
+#let docx-header(distance, body) = align(top)[#v(distance)#body]
+#let docx-footer(distance, body) = align(bottom)[#body#v(distance)]
+
 #let docx-document(
   title: none,
   author: none,
@@ -52,11 +58,22 @@
   if author != none { metadata.insert("author", author) }
   set document(..metadata)
   let page-settings = page
-  if header != none { page-settings.insert("header", header) }
-  if footer != none { page-settings.insert("footer", footer) }
+  if header != none {
+    page-settings.insert("header-ascent", if header-distance == none { page.at("header-ascent", default: 30%) } else { 0pt })
+    page-settings.insert("header", if header-distance == none { header } else { docx-header(header-distance, header) })
+  }
+  if footer != none {
+    page-settings.insert("footer-descent", if footer-distance == none { page.at("footer-descent", default: 30%) } else { 0pt })
+    page-settings.insert("footer", if footer-distance == none { footer } else { docx-footer(footer-distance, footer) })
+  }
   set std.page(..page-settings)
-  set text(font: "Calibri", size: 11pt, fill: black)
-  set par(leading: 7pt)
+  // Stable compatibility baseline. Resolved Word styles still override it
+  // inside docx-para/docx-heading; don't inherit caller or compiler defaults.
+  set text(font: "Calibri", size: 11pt, fill: black, weight: "regular", style: "normal",
+    fallback: true, tracking: 0pt, kerning: true, hyphenate: auto,
+    top-edge: "cap-height", bottom-edge: "baseline")
+  set par(leading: 7pt, spacing: 1.2em, justify: false, linebreaks: auto,
+    first-line-indent: 0pt, hanging-indent: 0pt)
   show heading: set block(above: 0pt, below: 0pt)
   body
 }

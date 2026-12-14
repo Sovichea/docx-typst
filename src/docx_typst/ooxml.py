@@ -386,35 +386,40 @@ class StyleResolver:
             value = attr(jc, "w:val")
             mapping = {"both": "justify", "distribute": "justify", "start": "left", "end": "right"}
             result["align"] = mapping.get(value or "", value)
-        ind = pick("./w:ind")
-        if ind is not None:
-            left = attr(ind, "w:left") or attr(ind, "w:start")
-            right = attr(ind, "w:right") or attr(ind, "w:end")
-            first_line = attr(ind, "w:firstLine")
-            hanging = attr(ind, "w:hanging")
-            if left is not None:
-                result["left_indent"] = twips(left, 0.0)
-            if right is not None:
-                result["right_indent"] = twips(right, 0.0)
-            if hanging is not None:
-                result["first_line_indent"] = -(twips(hanging, 0.0) or 0.0)
-            elif first_line is not None:
-                result["first_line_indent"] = twips(first_line, 0.0)
-        spacing = pick("./w:spacing")
-        if spacing is not None:
-            before = attr(spacing, "w:before")
-            after = attr(spacing, "w:after")
-            line = attr(spacing, "w:line")
-            rule = attr(spacing, "w:lineRule")
-            if before is not None:
-                result["space_before"] = twips(before, 0.0)
-            if after is not None:
-                result["space_after"] = twips(after, 0.0)
-            if line is not None:
-                if rule in {"exact", "atLeast"}:
-                    result["line_spacing_pt"] = twips(line, 0.0)
-                else:
-                    result["line_spacing"] = float(line) / 240.0
+        def property_attr(path: str, *names: str) -> tuple[str | None, str | None]:
+            for source in sources:
+                element = first(source, path)
+                for name in names:
+                    value = attr(element, "w:" + name)
+                    if value is not None:
+                        return name, value
+            return None, None
+
+        # Individual spacing and indentation properties inherit separately.
+        # A direct after=0 or right=0 must not erase other inherited edges.
+        _, left = property_attr("./w:ind", "left", "start")
+        _, right = property_attr("./w:ind", "right", "end")
+        first_kind, first_value = property_attr("./w:ind", "hanging", "firstLine")
+        if left is not None:
+            result["left_indent"] = twips(left, 0.0)
+        if right is not None:
+            result["right_indent"] = twips(right, 0.0)
+        if first_value is not None:
+            offset = twips(first_value, 0.0) or 0.0
+            result["first_line_indent"] = -offset if first_kind == "hanging" else offset
+        _, before = property_attr("./w:spacing", "before")
+        _, after = property_attr("./w:spacing", "after")
+        _, line = property_attr("./w:spacing", "line")
+        _, rule = property_attr("./w:spacing", "lineRule")
+        if before is not None:
+            result["space_before"] = twips(before, 0.0)
+        if after is not None:
+            result["space_after"] = twips(after, 0.0)
+        if line is not None:
+            if rule in {"exact", "atLeast"}:
+                result["line_spacing_pt"] = twips(line, 0.0)
+            else:
+                result["line_spacing"] = float(line) / 240.0
         for key, name in (
             ("keep_with_next", "keepNext"),
             ("keep_lines", "keepLines"),

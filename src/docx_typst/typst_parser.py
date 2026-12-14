@@ -12,6 +12,7 @@ from .model import (
     Document,
     DecorativeRule,
     PageBreak,
+    PageSetup,
     Paragraph,
     Run,
     SectionBreak,
@@ -466,6 +467,20 @@ class TypstParser(BlockBuilderMixin):
         except ValueError:
             return line_end + 1
 
+    def _page_story(self, value: Any, story: str, page: PageSetup) -> list[Block]:
+        if not isinstance(value, Content):
+            return []
+        from .typst_syntax import parse_call_at
+        text = value.text.strip()
+        marker = f"#docx-{story}("
+        if text.startswith(marker):
+            parsed = parse_call_at(text, 1)
+            if parsed and parsed.body is not None and parsed.positional:
+                attr = f"{story}_distance"
+                setattr(page, attr, length_to_pt(parsed.positional[0], getattr(page, attr)))
+                return self._parse_blocks(parsed.body.text, story)
+        return self._parse_blocks(value.text, story)
+
     def _set_rule(
         self, text: str, start: int, blocks: list[Block], location: str
     ) -> int | None:
@@ -487,16 +502,8 @@ class TypstParser(BlockBuilderMixin):
             self._current_page = page
             header = named.get("header")
             footer = named.get("footer")
-            header_blocks = (
-                self._parse_blocks(header.text, "header")
-                if isinstance(header, Content)
-                else []
-            )
-            footer_blocks = (
-                self._parse_blocks(footer.text, "footer")
-                if isinstance(footer, Content)
-                else []
-            )
+            header_blocks = self._page_story(header, "header", page)
+            footer_blocks = self._page_story(footer, "footer", page)
             if not blocks:
                 self.document.page = page
                 if "header" in named:
@@ -511,10 +518,8 @@ class TypstParser(BlockBuilderMixin):
                         page=page,
                         header=header_blocks,
                         footer=footer_blocks,
-                        header_linked="header" not in named
-                        or named.get("header") is None,
-                        footer_linked="footer" not in named
-                        or named.get("footer") is None,
+                        header_linked="header" not in named,
+                        footer_linked="footer" not in named,
                     )
                 )
         elif name == "par":

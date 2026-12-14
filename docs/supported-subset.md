@@ -227,3 +227,19 @@ A literal `block(breakable: false)[#table(...)]` containing just one table, or
 `docx-table(keep-together: true)`, requests that Word chain the rows. Breakable
 tables are permitted to split between rows; the exact split may differ between
 engines. A table taller than a page cannot be guaranteed to fit as one unit.
+
+### DOCX import: explicit layout baseline
+
+Reconstructed sources carry explicit page size, margins, column count, and separate
+header and footer distances. The Word distances are measured from the page edges:
+they are not Typst's `header-ascent` and `footer-descent`. Word-origin stories are
+anchored from the page edges with Typst ascent/descent set to 0pt. If a story exceeds
+its margin budget, Word may displace body content while Typst retains the body margin.
+
+The bundled helper pins the compatibility baseline for font family, size, weight,
+color, tracking, line edges, paragraph leading/spacing, alignment behavior and
+indentation. Resolved Word paragraph styles can override the baseline. Before,
+after, and the individual indentation fields inherit independently; a direct zero
+does not erase a different inherited field. This does not fully reproduce
+Word's contextual/auto spacing, minimum-versus-exact mixed-script line boxes,
+or all numbering and object-anchor modes. Validate those in a rendered comparison.
