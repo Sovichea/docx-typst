@@ -356,3 +356,16 @@ ignore the authored indent in the preview but retain it in DOCX. Translation
 does not change the grid or cell margins. The original Word compatibility mode
 is restored on export. The calibrated preview does not cover floating, nested,
 cell-spaced, or RTL tables, or other compatibility modes.
+
+### Explicit paragraph and block spacing
+
+Reconstructed source expresses fixed spacing in points, not em units. For
+supported ordinary body paragraphs, the preview puts Word's before and after
+values directly on the corresponding block edges, rather than stacking extra
+vertical spaces on top of Typst's paragraph defaults. At the tested boundaries,
+the larger adjacent value wins. Imported tables immediately after these
+paragraphs suppress their own implicit outer gap without changing cell padding.
+Exactly line heights stay fixed, and eligible At least and Multiple paragraphs
+use measured font metrics for explicitly broken lines that fit. A soft-wrapped
+line still uses the normal flowing preview; this does not claim exact matching
+for all wrapping, contextual paragraph spacing, lists, or headings.

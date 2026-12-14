@@ -22,7 +22,7 @@ def test_docx_document_pins_relevant_text_and_paragraph_defaults(tmp_path: Path)
     values = json.loads(typst.query(str(source), "metadata", field="value", one=True))
     assert values == {
         "size": 11.0, "tracking": 0.0, "top": "cap-height", "bottom": "baseline",
-        "leading": 7.0, "spacing": "1.2em", "justify": False, "hanging": 0.0,
+        "leading": 7.0, "spacing": "13.2pt", "justify": False, "hanging": 0.0,
     }
 
 
@@ -56,7 +56,8 @@ def test_partial_word_style_preserves_independent_spacing_and_indentation(tmp_pa
     for property in ("before: 6pt", "after: 0pt", "line-spacing-pt: 17pt",
                      "left-indent: 9pt", "right-indent: 4pt", "first-line-indent: -3pt"):
         assert property in child_line
-    assert 'first-line-indent: 0pt)[One#linebreak()Two]' in typst_source
+    line = next(line for line in typst_source.splitlines() if "[One#linebreak()Two]" in line)
+    assert "first-line-indent: 0pt" in line
 
 
 def test_reconstruction_serializes_defaults_and_reexports_language(tmp_path: Path) -> None:
@@ -86,6 +87,10 @@ def test_reconstruction_serializes_defaults_and_reexports_language(tmp_path: Pat
     assert 'hyphenate: false, lang: "fr", region: "FR"' in s
     assert 'top-edge: "cap-height", bottom-edge: "baseline"' in s
     assert "paragraph-defaults: (" in s and "hanging-indent: 0pt" in s
+    assert "spacing: 12.6pt" in s
+    import re
+    assert not any(re.search(r"\d+(?:\.\d+)?em\b", path.read_text(encoding="utf8"))
+                   for path in (main, project / "template.typ"))
     typst.compile(str(main))
     target = tmp_path / "roundtrip.docx"
     typst_to_docx(main, target, strict=True)

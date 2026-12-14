@@ -162,7 +162,7 @@ def word_table_line_metrics(family, bold=False, italic=False):
     return next(iter(faces)) if len(faces) == 1 else None
 
 
-def _word_explicit_edges(paragraph, style):
+def _word_explicit_edges(paragraph, style, *, in_cell=True):
     """Resolve physical edges for explicitly broken lines with known font faces."""
     from unicodedata import name as unicode_name
 
@@ -172,13 +172,16 @@ def _word_explicit_edges(paragraph, style):
     # Do not estimate unsupported tabs, reverse alignment/indentation tricks,
     # or the paragraph-mark metrics of empty/other-script-only lines.
     if (paragraph.right_tab or paragraph.list_kind or paragraph.heading_level
-            or paragraph.quoted or style.east_asia_font or not any(r.kind == "break" for r in paragraph.runs)):
+            or paragraph.quoted or style.east_asia_font
+            or (in_cell and not any(r.kind == "break" for r in paragraph.runs))):
         return ()
     base_ratios = word_table_line_metrics(base_face, bool(style.bold), bool(style.italic))
     if base_ratios is None:
         return ()
-    # Include the base face on each line only when the content uses it.
-    edge = tuple(size * ratio for ratio in base_ratios)
+    # Keep the existing conservative cell path. In the body a verified
+    # Latin run anchors the line, including directly specified smaller/larger
+    # sizes; use the actual text runs, not the paragraph mark, for its box.
+    edge = tuple(size * ratio for ratio in base_ratios) if in_cell else (0.0, 0.0)
     lines = []
     ascent, descent = edge
     single = sum(edge)
@@ -211,8 +214,9 @@ def _word_explicit_edges(paragraph, style):
             ratios = word_table_line_metrics(family, bold, italic)
             if ratios is None:
                 return ()
-            has_base |= (latin and family == base_face and point_size == size
-                         and bold == bool(style.bold) and italic == bool(style.italic))
+            has_base |= (latin and (not in_cell or
+                                   (family == base_face and point_size == size
+                                    and bold == bool(style.bold) and italic == bool(style.italic))))
             ascent = max(ascent, point_size * ratios[0])
             descent = max(descent, point_size * ratios[1])
             single = max(single, point_size * sum(ratios))
@@ -221,32 +225,43 @@ def _word_explicit_edges(paragraph, style):
     return (*lines, (ascent, descent, single)) if has_base else ()
 
 
-def set_word_explicit_cell_edges(document) -> None:
-    """Attach preview-only geometry; the original line rule drives DOCX export."""
+def set_word_preview_geometry(document) -> None:
+    """Attach preview-only geometry; the original Word rules drive export."""
     from .model import Paragraph, SectionBreak, TableBlock
 
-    def walk(blocks, in_cell=False):
-        for block in blocks:
+    def walk(blocks, in_cell=False, body=False):
+        for i, block in enumerate(blocks):
             if isinstance(block, TableBlock):
+                if body:
+                    block.word_block_spacing = (
+                        i > 0 and isinstance(blocks[i - 1], Paragraph) and blocks[i - 1].word_block_spacing)
                 for row in block.rows:
                     for cell in row:
                         walk(cell.blocks, in_cell=True)
             elif isinstance(block, SectionBreak):
                 walk(block.header)
                 walk(block.footer)
-            elif isinstance(block, Paragraph) and in_cell:
+            elif isinstance(block, Paragraph) and (in_cell or body):
                 style = document.styles.get(block.style or "Normal")
                 if style is None:
+                    continue
+                if body and (block.list_kind or block.heading_level or block.quoted or not block.runs
+                             or block.right_tab or block.bookmarks):
                     continue
                 rule = block.line_spacing_rule or style.line_spacing_rule
                 if rule == "exact":
                     block.word_exact_baseline = True
+                    block.word_block_spacing = body
                 elif rule == "at-least":
-                    block.word_at_least_edges = tuple(
-                        (ascent, descent) for ascent, descent, _ in _word_explicit_edges(block, style))
+                    block.word_at_least_edges = tuple((a, d) for a, d, _ in
+                        _word_explicit_edges(block, style, in_cell=in_cell))
+                    block.word_block_spacing = body and bool(block.word_at_least_edges)
                 elif rule == "multiple" and block.word_line_metrics is None:
                     factor = block.line_spacing if block.line_spacing is not None else style.line_spacing
                     if factor is not None and factor >= 1:
-                        block.word_multiple_edges = _word_explicit_edges(block, style)
-    for blocks in (document.blocks, document.header, document.footer):
+                        block.word_multiple_edges = _word_explicit_edges(block, style, in_cell=in_cell)
+                        block.word_block_spacing = body and bool(block.word_multiple_edges)
+
+    walk(document.blocks, body=True)
+    for blocks in (document.header, document.footer):
         walk(blocks)

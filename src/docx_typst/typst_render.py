@@ -387,6 +387,8 @@ def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
         return f"#docx-item({', '.join(args)})[{body}]"
     args = ["styles: docx-styles", f"style: {typst_string(paragraph.style or 'Normal')}"]
     args.extend(_paragraph_args(paragraph) + edge)
+    if paragraph.word_block_spacing:
+        args.append("word-block-spacing: true")
     if paragraph.word_exact_baseline:
         args.append("word-exact-baseline: 0.8")
     for key, lines in (("word-at-least-edges", paragraph.word_at_least_edges),
@@ -527,6 +529,8 @@ def render_table(table: TableBlock) -> str:
     if table.borders:
         lines.append("  borders: (" + ", ".join(f"{edge}: {value}" for edge, value in table.borders.items()) + "),")
     lines.append(f"  native-text-bounds: {_bool(table.native_text_bounds)},")
+    if table.word_block_spacing:
+        lines.append("  word-block-spacing: true,")
     if table.word_row_insets:
         lines.append("  word-row-insets: true,")
     if table.cell_default_insets:
@@ -655,7 +659,7 @@ def render_document(document: Document, *, explicit_defaults: bool = True) -> st
             '    top-edge: "cap-height", bottom-edge: "baseline",',
             "  ),",
             "  paragraph-defaults: (",
-            "    leading: 7pt, spacing: 1.2em, justify: false, linebreaks: auto,",
+            f"    leading: 7pt, spacing: {format_number(1.2 * size)}pt, justify: false, linebreaks: auto,",
             "    first-line-indent: 0pt, hanging-indent: 0pt,",
             "  ),",
         ])

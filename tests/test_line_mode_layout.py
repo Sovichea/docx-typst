@@ -117,3 +117,28 @@ def test_word_exact_baseline_preserves_the_fixed_box(tmp_path: Path):
         assert abs(box["top"] - 0.8 * pitch) < 1e-6
         assert abs(box["top"] - box["bottom"] - pitch) < 1e-6
         assert box["gap"] == 0
+
+def test_word_block_spacing_does_not_inherit_global_gaps(tmp_path: Path):
+    template = Path(__file__).resolve().parents[1] / "src/docx_typst/template.typ"
+    (tmp_path / "template.typ").write_bytes(template.read_bytes())
+    source = tmp_path / "main.typ"
+    source.write_text(
+        """#import "template.typ": *
+#set page(width: 250pt, height: 150pt, margin: 20pt)
+#set par(spacing: 37pt)
+#let p(before, after, body) = docx-para(
+  line-spacing-rule: "exact", line-spacing-pt: 18pt, word-exact-baseline: 0.8,
+  word-block-spacing: true, before: before, after: after, body)
+#p(0pt, 4pt)[Alpha#linebreak()#metadata(none)<b>Beta]
+#p(7pt, 9pt)[Gamma#linebreak()#metadata(none)<c>Delta]
+#docx-table(columns: 1, widths: (160pt,), rows: 1, cells: ([Table],), word-block-spacing: true)
+#context metadata((
+  boundary: (locate(<c>).position().y - locate(<b>).position().y) / 1pt,
+))
+""",
+        encoding="utf8",
+    )
+    measures = json.loads(typst.query(str(source), "metadata", field="value"))[-1]
+    # Query corresponding line anchors, not an inline anchor against
+    # the first attachment position of a block.
+    assert abs(measures["boundary"] - 43) < 0.05

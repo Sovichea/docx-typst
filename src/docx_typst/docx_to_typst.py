@@ -120,9 +120,9 @@ def convert(
     space_views = [{"word": name, "typst": face, "spaces": space_counts.get(name, 0)}
                    for name, face in (render_space_fonts or {}).items()]
     if template is None and original is None:
-        from .text_bounds import set_word_explicit_cell_edges
+        from .text_bounds import set_word_preview_geometry
 
-        set_word_explicit_cell_edges(document)
+        set_word_preview_geometry(document)
     main_text = render_document(document, explicit_defaults=template is None)
     imports = reader.native_sources.get("imports", "")
     if imports:

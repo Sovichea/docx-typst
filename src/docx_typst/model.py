@@ -254,6 +254,7 @@ class Paragraph:
     native_cap_height: float | None = None
     native_flow: bool = False
     word_line_metrics: tuple[float, float] | None = None
+    word_block_spacing: bool = False
     word_exact_baseline: bool = False
     word_at_least_edges: tuple[tuple[float, float], ...] = ()
     word_multiple_edges: tuple[tuple[float, float, float], ...] = ()
@@ -296,6 +297,7 @@ class TableBlock:
     space_after: float | None = None
     native_text_bounds: bool = False
     word_row_insets: bool = False
+    word_block_spacing: bool = False
     word_table_placement: bool = False
     word_table_indent: float | None = None
     word_table_style_indent: float | None = None

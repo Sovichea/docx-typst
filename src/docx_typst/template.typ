@@ -150,7 +150,7 @@
   let text-baseline = (font: "Calibri", size: 11pt, fill: black, weight: "regular", style: "normal",
     fallback: true, tracking: 0pt, kerning: true, hyphenate: auto,
     top-edge: "cap-height", bottom-edge: "baseline")
-  let paragraph-baseline = (leading: 7pt, spacing: 1.2em, justify: false, linebreaks: auto,
+  let paragraph-baseline = (leading: 7pt, spacing: 13.2pt, justify: false, linebreaks: auto,
     first-line-indent: 0pt, hanging-indent: 0pt)
   set text(..(text-baseline + text-defaults))
   set par(..(paragraph-baseline + paragraph-defaults))
@@ -192,6 +192,7 @@
   line-spacing-pt: auto,
   line-spacing-rule: auto,
   word-line-metrics: none,
+  word-block-spacing: false,
   word-exact-baseline: none,
   word-at-least-edges: (),
   word-multiple-edges: (),
@@ -238,11 +239,12 @@
     if bookmarks.len() > 0 {
       for name in bookmarks { docx-anchor(name) }
     }
-    if before-value > 0pt { v(before-value, weak: not word-cell-start) }
+    if not word-block-spacing and before-value > 0pt { v(before-value, weak: not word-cell-start) }
     block(
       sticky: sticky,
       breakable: not unbreakable,
       width: 100%,
+      ..(if word-block-spacing { (above: before-value, below: after-value) } else { (:) }),
     )[
       #pad(left: left-value - hanging, right: right-value)[
         #let mode = if line-spacing-rule != auto { line-spacing-rule } else { spec.at("line-spacing-rule", default: none) }
@@ -256,7 +258,7 @@
         } else { std.align(docx-align(align-name), content) }
       ]
     ]
-    if after-value > 0pt { v(after-value) }
+    if not word-block-spacing and after-value > 0pt { v(after-value) }
   }, word-metrics: word-line-metrics, exact-baseline: word-exact-baseline)
 }
 
@@ -446,6 +448,7 @@
   borders: (:),
   native-text-bounds: true,
   word-row-insets: false,
+  word-block-spacing: false,
   text-style: none,
   valigns: (),
   keep-together: false,
@@ -598,7 +601,8 @@
     // Offset the frame, not the inner table width or its cell margins.
     pad(left: dx, right: -dx, std.align(docx-align(align), result))
   }
-  if keep-together { block(breakable: false, placed) } else { placed }
+  if word-block-spacing { block(above: 0pt, below: 0pt, breakable: not keep-together, placed) }
+  else if keep-together { block(breakable: false, placed) } else { placed }
 }
 
 #let docx-page-number() = context counter(page).display()

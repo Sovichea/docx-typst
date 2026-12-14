@@ -89,7 +89,7 @@ def test_at_least_cell_edges_are_preview_only(tmp_path: Path, monkeypatch):
     docx_to_typst(source, tmp_path / "project", render_fonts={"Siemreap": "DaunPenh"})
     entry = tmp_path / "project/main.typ"
     text = entry.read_text(encoding="utf8")
-    assert text.count("word-at-least-edges:") == 1
+    assert text.count("word-at-least-edges:") == 2
     assert "(32.000000pt, 7.260000pt)" in text
     exported = tmp_path / "export.docx"
     typst_to_docx(entry, exported, strict=True)
@@ -154,7 +154,7 @@ def test_exact_baseline_hint_includes_inherited_cell_rule(tmp_path: Path):
     named = word.styles.add_style("Exact", WD_STYLE_TYPE.PARAGRAPH)
     named.base_style = word.styles["Normal"]
     named.paragraph_format.line_spacing = Pt(18)
-    word.add_paragraph("Body keeps its existing preview", style=named)
+    word.add_paragraph("Body uses the fixed baseline", style=named)
     cell = word.add_table(rows=1, cols=1).cell(0, 0)
     cell.paragraphs[0].style = named
     cell.paragraphs[0].add_run("First").add_break()
@@ -168,7 +168,8 @@ def test_exact_baseline_hint_includes_inherited_cell_rule(tmp_path: Path):
     docx_to_typst(source, tmp_path / "project")
     entry = tmp_path / "project/main.typ"
     text = entry.read_text(encoding="utf8")
-    assert text.count("word-exact-baseline: 0.8") == 2
+    assert text.count("word-exact-baseline: 0.8") == 3
+    assert text.count("word-block-spacing: true") == 2
     result = tmp_path / "result.docx"
     typst_to_docx(entry, result, strict=True)
     paragraphs = Document(result).tables[0].cell(0, 0).paragraphs
