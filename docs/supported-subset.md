@@ -62,6 +62,14 @@ line boxes, and interactions among adjacent paragraphs can still differ.
 
 ## Images
 
+Ordinary Word spaces directly beside inline pictures are preserved as editable
+spaces in DOCX, including deliberate repeated spaces and their run styling.
+Reconstructed Typst uses an explicit `docx-inline-spaces(count)` marker for
+these spaces; the preview retains its fixed spacing approximation. Older
+imports represent spaces as ordinary Typst spacers. Reimport from Word to
+recover their text semantics; existing authored `h(...)` spacers are not
+reinterpreted.
+
 Supported image handling:
 
 - PNG and JPEG are preserved directly.

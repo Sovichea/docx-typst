@@ -541,7 +541,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
     # -- runs ------------------------------------------------------------
 
     def _run(self, paragraph: Any, run: Run) -> None:
-        if run.kind == "text" and not run.text.strip():
+        if run.kind == "text" and not run.text.strip() and not run.explicit_spaces:
             if paragraph._p.xpath("./w:r[last()]/w:br"):
                 return
         if run.kind == "break":

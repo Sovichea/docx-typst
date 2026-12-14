@@ -151,6 +151,12 @@ class InlineParser:
         if name == "colbreak":
             runs.append(Run(kind="column-break"))
             return True
+        if name == "docx-inline-spaces":
+            count = call.positional[0] if len(call.positional) == 1 else None
+            if type(count) is not int or not 1 <= count <= 100_000:
+                return False
+            runs.append(Run(text=" " * count, explicit_spaces=True))
+            return True
         if name == "h":
             amount = length_to_pt(call.positional[0]) if call.positional else 0.0
             runs.append(Run(kind="tab" if amount > 6.0 else "text", text="" if amount > 6.0 else " "))
@@ -351,9 +357,9 @@ def _apply(runs: list[Run], **kwargs: Any) -> None:
 
 
 def _trim(runs: list[Run]) -> None:
-    if runs and runs[0].kind == "text" and runs[0].text:
+    if runs and runs[0].kind == "text" and runs[0].text and not runs[0].explicit_spaces:
         runs[0].text = runs[0].text.lstrip()
-    if runs and runs[-1].kind == "text" and runs[-1].text:
+    if runs and runs[-1].kind == "text" and runs[-1].text and not runs[-1].explicit_spaces:
         runs[-1].text = runs[-1].text.rstrip()
     runs[:] = [run for run in runs if run.kind != "text" or run.text]
 
@@ -369,6 +375,7 @@ def _merge(runs: list[Run]) -> list[Run]:
             and _same_format(merged[-1], run)
         ):
             merged[-1].text += run.text
+            merged[-1].explicit_spaces |= run.explicit_spaces
         else:
             merged.append(run)
     return merged

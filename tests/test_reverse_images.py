@@ -65,3 +65,51 @@ def test_reverse_diagnoses_anchor_instead_of_guessing_layout(tmp_path):
     main = (tmp_path / "typst" / "main.typ").read_text(encoding="utf-8")
     assert 'align: "left"' in main
     assert 'left-indent:' not in main
+
+def test_word_roundtrip_preserves_multiple_spaces_and_format_at_inline_images(tmp_path):
+    from docx_typst import typst_to_docx
+
+    image = tmp_path / "image.png"
+    Image.new("RGB", (20, 32), "blue").save(image)
+    word = Document()
+    cell = word.add_table(rows=1, cols=1).cell(0, 0)
+    p = cell.paragraphs[0]
+    before = p.add_run("\u1797\u17b6\u179f\u17b6  ")
+    before.font.name = "Siemreap"
+    before.font.size = Pt(12)
+    p.add_run().add_picture(str(image), width=Pt(20), height=Pt(32))
+    p.add_run("  ").italic = True
+    p.add_run(" end")
+    p.add_run().add_break()
+    p.add_run(" ")
+    p.add_run().add_picture(str(image), width=Pt(20), height=Pt(32))
+    p.add_run("!")
+    q = cell.add_paragraph("no-space")
+    q.add_run().add_picture(str(image), width=Pt(20), height=Pt(32))
+    q.add_run("after")
+    src = tmp_path / "source.docx"
+    word.save(src)
+    out = tmp_path / "typst"
+    convert(src, out, strict=True, render_fonts={"Siemreap": "DaunPenh"})
+    main = out / "main.typ"
+    source = main.read_text(encoding="utf8")
+    assert source.count("#docx-inline-spaces(2)") == 2
+    assert source.count("#docx-inline-spaces(1)") == 2
+    assert 'word: "Siemreap", render: "DaunPenh"' in source
+    assert typst.compile(main).startswith(b"%PDF")
+    target = tmp_path / "roundtrip.docx"
+    typst_to_docx(main, target, strict=True)
+    d = Document(target)
+    p, q = d.tables[0].cell(0, 0).paragraphs
+    assert p.text == "\u1797\u17b6\u179f\u17b6     end\n !"
+    assert q.text == "no-spaceafter"
+    pictures = [i for i, run in enumerate(p.runs) if run._r.xpath("./w:drawing")]
+    i, j = pictures
+    assert p.runs[i-1].text == "\u1797\u17b6\u179f\u17b6  "
+    assert p.runs[i-1].font.name == "Siemreap"
+    assert p.runs[i-1].font.size.pt == 12
+    assert p.runs[i+1].text == "  " and p.runs[i+1].italic
+    assert p.runs[j-1].text == " "
+    for idx in (i-1, i+1, j-1):
+        assert p.runs[idx]._r.xpath("./w:t")[0].get(qn("xml:space")) == "preserve"
+    assert [(x.width.pt,x.height.pt) for x in d.inline_shapes] == [(20,32)] * 3

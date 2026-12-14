@@ -195,6 +195,7 @@ class Run:
     footnote: Footnote | None = None
     field: str | None = None
     style_name: str | None = None
+    explicit_spaces: bool = False
 
     def has_formatting(self) -> bool:
         return any(

@@ -157,15 +157,26 @@ def page_dict(page: PageSetup) -> str:
 
 
 def render_runs(runs: Iterable[Run]) -> str:
-    parts: list[str] = []
-    for run in runs:
-        rendered = render_run(run)
-        if rendered:
-            parts.append(rendered)
-    return "".join(parts)
+    items = list(runs)
+    leading, trailing = set(), set()
+    for index, run in enumerate(items):
+        if run.kind != "image":
+            continue
+        for step, marked in ((-1, trailing), (1, leading)):
+            neighbor = index + step
+            while 0 <= neighbor < len(items) and items[neighbor].kind == "text":
+                text = items[neighbor].text
+                at_boundary = text.endswith(" ") if step < 0 else text.startswith(" ")
+                if at_boundary:
+                    marked.add(neighbor)
+                if text.strip(" "):
+                    break
+                neighbor += step
+    return "".join(render_run(run, keep_leading=i in leading, keep_trailing=i in trailing)
+                   for i, run in enumerate(items))
 
 
-def render_run(run: Run) -> str:
+def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = False) -> str:
     if run.link:
         from dataclasses import replace
         run = replace(run, color=run.color or "#0563C1",
@@ -197,7 +208,7 @@ def render_run(run: Run) -> str:
         return f"#docx-math({typst_string(run.text)})"
     if not run.text:
         return ""
-    content = _render_text(run.text)
+    content = _render_text(run.text, keep_leading=keep_leading, keep_trailing=keep_trailing)
     if run.code:
         content = f"#raw({typst_string(run.text)})"
     if run.style_name and run.style_name.lower() in {"strong", "emphasis"}:
@@ -242,17 +253,19 @@ def render_run(run: Run) -> str:
     return content
 
 
-def _render_text(text: str) -> str:
+def _render_text(text: str, *, keep_leading: bool = False, keep_trailing: bool = False) -> str:
     lines = text.split("\n")
     rendered: list[str] = []
     for index, line in enumerate(lines):
         if index:
             rendered.append("#linebreak()")
-        rendered.append(_render_spaces(line))
+        rendered.append(_render_spaces(
+            line, keep_leading=keep_leading and index == 0,
+            keep_trailing=keep_trailing and index == len(lines) - 1))
     return "".join(rendered)
 
 
-def _render_spaces(line: str) -> str:
+def _render_spaces(line: str, *, keep_leading: bool = False, keep_trailing: bool = False) -> str:
     if not line:
         return ""
     parts: list[str] = []
@@ -262,7 +275,9 @@ def _render_spaces(line: str) -> str:
         if before:
             parts.append(typst_escape(before))
         spaces = match.group()
-        if len(spaces) == 1 and match.start() > 0 and match.end() < len(line):
+        if (keep_leading and match.start() == 0) or (keep_trailing and match.end() == len(line)):
+            parts.append(f"#docx-inline-spaces({len(spaces)})")
+        elif len(spaces) == 1 and match.start() > 0 and match.end() < len(line):
             parts.append(" ")
         else:
             amount = len(spaces) * 3
@@ -649,6 +664,10 @@ def render_document(document: Document, *, explicit_defaults: bool = True) -> st
     body = "\n\n".join(item for item in rendered_blocks if item.strip())
     lines.append(body.strip())
     lines.append("")
+    if any("#docx-inline-spaces(" in line for line in lines):
+        # Define this in the entrypoint so custom templates do not need updating.
+        anchor = lines.index('#import "template.typ": *')
+        lines.insert(anchor + 1, "#let docx-inline-spaces(count) = h(count * 3pt)")
     return "\n".join(lines)
 
 
