@@ -240,9 +240,11 @@ def _table_border_map(tbl_pr: Any, tag: str = "tblBorders") -> dict[str, str]:
             width = float(attr(node, "w:sz", "4")) / 8
         except ValueError:
             width = 0.5
-        color = attr(node, "w:color", "808080")
-        if color == "auto":
-            color = "808080"
+        # Word's automatic border paint renders black on the normal page.
+        # The Typst template's gray default is not a Word color fallback.
+        color = attr(node, "w:color", "auto")
+        if color.lower() == "auto":
+            color = "000000"
         values[edge] = f'{_pt(width)} + rgb("#{color.upper()}")'
     return values
 

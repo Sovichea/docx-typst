@@ -65,3 +65,60 @@ The hospital's records remain authoritative.
     text = " ".join(Document(tmp_path / "source.docx").element.body.xpath(".//w:t/text()"))
     assert "Exceptions are escalated" in text
     assert "#text" not in text and "v(0.2cm)" not in text
+
+
+def test_word_table_grid_automatic_border_color_reconstructs_as_black(tmp_path: Path) -> None:
+    word = Document()
+    table = word.add_table(rows=2, cols=2)
+    table.style = "Table Grid"
+    table.cell(0, 0).text = "Grid"
+    assert table._tbl.tblPr.find(qn("w:tblBorders")) is None
+    assert all(edge.get(qn("w:color")) == "auto" for edge in
+               table.style.element.find(qn("w:tblPr")).find(qn("w:tblBorders")))
+    src = tmp_path / "word.docx"
+    word.save(src)
+
+    out = tmp_path / "reconstructed"
+    docx_to_typst(src, out, restore_source=False, strict=True)
+    entry = out / "main.typ"
+    assert 'stroke: 0.5pt + rgb("#000000")' in entry.read_text(encoding="utf8")
+    result = tmp_path / "roundtrip.docx"
+    typst_to_docx(entry, result, strict=True)
+    borders = Document(result).tables[0]._tbl.tblPr.find(qn("w:tblBorders"))
+    assert len(borders) == 6
+    assert {el.get(qn("w:color")) for el in borders} == {"000000"}
+    assert {el.get(qn("w:sz")) for el in borders} == {"4"}
+
+
+def test_word_inherited_auto_borders_keep_direct_gray_and_nil_overrides(tmp_path: Path) -> None:
+    from docx.enum.style import WD_STYLE_TYPE
+    from docx.oxml import OxmlElement
+
+    word = Document()
+    style = word.styles.add_style("Derived Grid", WD_STYLE_TYPE.TABLE)
+    style.base_style = word.styles["Table Grid"]
+    table = word.add_table(rows=2, cols=2)
+    table.style = style
+    table.cell(0, 0).text = "Overrides"
+    props = OxmlElement("w:tblBorders")
+    for edge, value, color in (("top", "single", "808080"), ("bottom", "nil", None),
+                               ("left", "single", None)):
+        node = OxmlElement(f"w:{edge}")
+        node.set(qn("w:val"), value)
+        node.set(qn("w:sz"), "4")
+        if color:
+            node.set(qn("w:color"), color)
+        props.append(node)
+    table._tbl.tblPr.append(props)
+    src = tmp_path / "word.docx"
+    word.save(src)
+
+    out = tmp_path / "reconstructed"
+    docx_to_typst(src, out, restore_source=False, strict=True)
+    result = tmp_path / "roundtrip.docx"
+    typst_to_docx(out / "main.typ", result, strict=True)
+    borders = Document(result).tables[0]._tbl.tblPr.find(qn("w:tblBorders"))
+    assert borders.find(qn("w:top")).get(qn("w:color")) == "808080"
+    assert borders.find(qn("w:bottom")).get(qn("w:val")) == "nil"
+    for edge in ("left", "right", "insideH", "insideV"):
+        assert borders.find(qn(f"w:{edge}")).get(qn("w:color")) == "000000"
