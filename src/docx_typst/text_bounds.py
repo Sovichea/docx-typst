@@ -160,3 +160,80 @@ def word_table_line_metrics(family, bold=False, italic=False):
     """OpenType ratios for simple same-face lines; do not guess a substitute."""
     faces = _installed_line_metrics().get((family.casefold(), bold, italic), ())
     return next(iter(faces)) if len(faces) == 1 else None
+
+
+def _word_at_least_edges(paragraph, style):
+    """Resolve physical edges for explicitly broken lines with known font faces."""
+    from unicodedata import name as unicode_name
+
+    base = style.font or "Calibri"
+    size = style.size or 11
+    base_face = style.typst_font or base
+    # Do not estimate unsupported tabs, reverse alignment/indentation tricks,
+    # or the paragraph-mark metrics of empty/other-script-only lines.
+    if (paragraph.right_tab or paragraph.list_kind or paragraph.heading_level
+            or paragraph.quoted or style.east_asia_font or not any(r.kind == "break" for r in paragraph.runs)):
+        return ()
+    base_ratios = word_table_line_metrics(base_face, bool(style.bold), bool(style.italic))
+    if base_ratios is None:
+        return ()
+    # Include the base face on each line only when the content uses it.
+    edge = tuple(size * ratio for ratio in base_ratios)
+    lines = []
+    ascent, descent = edge
+    has_base = False
+    for run in paragraph.runs:
+        if run.kind == "break":
+            if not has_base:
+                return ()
+            lines.append((ascent, descent))
+            ascent, descent = edge
+            has_base = False
+        elif run.kind == "image" and run.image and run.image.path and run.image.height_pt and run.image.width_pt:
+            ascent = max(ascent, run.image.height_pt)
+        elif run.kind == "text":
+            if run.superscript or run.subscript or run.style_name or run.east_asia_font or run.code or run.link or run.weight:
+                return ()
+            value = run.text.strip()
+            if not value:
+                continue
+            # No guessed fallback. Non-Latin runs are supported only if the caller
+            # explicitly mapped the declared face to the actual preview face.
+            latin = all(ord(c) < 128 or "LATIN" in unicode_name(c, "") for c in value)
+            if not latin and not run.typst_font:
+                return ()
+            family = run.typst_font or run.font or base_face
+            point_size = run.size or size
+            bold = bool(style.bold if run.bold is None else run.bold)
+            italic = bool(style.italic if run.italic is None else run.italic)
+            ratios = word_table_line_metrics(family, bold, italic)
+            if ratios is None:
+                return ()
+            has_base |= (latin and family == base_face and point_size == size
+                         and bold == bool(style.bold) and italic == bool(style.italic))
+            ascent = max(ascent, point_size * ratios[0])
+            descent = max(descent, point_size * ratios[1])
+        else:
+            return ()
+    return (*lines, (ascent, descent)) if has_base else ()
+
+
+def set_word_at_least_cell_edges(document) -> None:
+    """Attach preview-only geometry; the original line rule drives DOCX export."""
+    from .model import Paragraph, SectionBreak, TableBlock
+
+    def walk(blocks, in_cell=False):
+        for block in blocks:
+            if isinstance(block, TableBlock):
+                for row in block.rows:
+                    for cell in row:
+                        walk(cell.blocks, in_cell=True)
+            elif isinstance(block, SectionBreak):
+                walk(block.header)
+                walk(block.footer)
+            elif isinstance(block, Paragraph) and in_cell:
+                style = document.styles.get(block.style or "Normal")
+                if style is not None and (block.line_spacing_rule or style.line_spacing_rule) == "at-least":
+                    block.word_at_least_edges = _word_at_least_edges(block, style)
+    for blocks in (document.blocks, document.header, document.footer):
+        walk(blocks)

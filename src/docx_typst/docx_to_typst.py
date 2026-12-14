@@ -101,6 +101,10 @@ def convert(
     render_counts = _apply_render_fonts(document, render_fonts) if render_fonts else {}
     font_views = [{"word": name, "typst": face, "occurrences": render_counts.get(name, 0)}
                   for name, face in (render_fonts or {}).items()]
+    if template is None and original is None:
+        from .text_bounds import set_word_at_least_cell_edges
+
+        set_word_at_least_cell_edges(document)
     main_text = render_document(document, explicit_defaults=template is None)
     imports = reader.native_sources.get("imports", "")
     if imports:

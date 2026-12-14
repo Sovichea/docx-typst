@@ -44,7 +44,7 @@ def _model_state(model, output: Path):
             result = {}
             for k, v in value.items():
                 if k in {"source_part", "original_name", "derived_path", "original_path", "path",
-                         "word_line_metrics", "word_row_insets", "explicit_spaces"}:
+                         "word_line_metrics", "word_at_least_edges", "word_row_insets", "explicit_spaces"}:
                     continue
                 if k == "continuation_insets" and all(
                     insets == value.get("insets", {}) for insets in v.values()

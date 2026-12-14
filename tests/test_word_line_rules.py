@@ -59,3 +59,45 @@ def test_rule_edit_invalidates_native_source_restoration(tmp_path: Path):
     changed = tmp_path / "changed"
     assert docx_to_typst(output, changed)["source_restoration"] == "reconstructed"
     assert 'line-spacing-rule: "at-least", line-spacing-pt: 16.35pt' in (changed / "main.typ").read_text(encoding="utf-8")
+
+def test_at_least_cell_edges_are_preview_only(tmp_path: Path, monkeypatch):
+    from PIL import Image
+    from zipfile import ZipFile
+    from docx_typst import text_bounds
+    from lxml import etree
+
+    monkeypatch.setattr(text_bounds, "word_table_line_metrics", lambda name, *_: {
+        "Calibri": (0.95, 0.27), "DaunPenh": (0.68, 0.66),
+    }.get(name))
+    source = tmp_path / "source.docx"
+    image = tmp_path / "image.png"
+    Image.new("RGB", (20, 32), "blue").save(image)
+    word = Document()
+    word.styles['Normal'].font.name = 'Calibri'
+    for paragraph in (word.add_paragraph(), word.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]):
+        paragraph.paragraph_format.line_spacing = Pt(18)
+        paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
+        paragraph.add_run("Regular").add_break()
+        paragraph.add_run("Mixed ")
+        paragraph.add_run("\u1780\u1798\u17d2\u1796\u17bb\u1787\u17b6").font.name = "Siemreap"
+        paragraph.add_run().add_picture(str(image), width=Pt(20), height=Pt(32))
+        paragraph.add_run().add_break()
+        paragraph.add_run("Regular")
+    word.save(source)
+    docx_to_typst(source, tmp_path / "unmapped")
+    assert "word-at-least-edges:" not in (tmp_path / "unmapped/main.typ").read_text(encoding="utf8")
+    docx_to_typst(source, tmp_path / "project", render_fonts={"Siemreap": "DaunPenh"})
+    entry = tmp_path / "project/main.typ"
+    text = entry.read_text(encoding="utf8")
+    assert text.count("word-at-least-edges:") == 1
+    assert "(32.000000pt, 7.260000pt)" in text
+    exported = tmp_path / "export.docx"
+    typst_to_docx(entry, exported, strict=True)
+    p = Document(exported).tables[0].cell(0, 0).paragraphs[0]
+    assert p.paragraph_format.line_spacing_rule == WD_LINE_SPACING.AT_LEAST
+    assert p.paragraph_format.line_spacing.pt == 18
+    assert p.text.count("\n") == 2
+    with ZipFile(exported) as archive:
+        doc = etree.fromstring(archive.read("word/document.xml"))
+        assert doc.xpath("count(//w:tbl//w:drawing)", namespaces={"w": doc.nsmap["w"]}) == 1
+    assert any(run.font.name == "Siemreap" for run in p.runs)

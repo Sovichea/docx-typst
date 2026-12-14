@@ -39,3 +39,31 @@ def test_typst_measures_distinct_word_line_layouts(tmp_path: Path) -> None:
     assert actual["minimum"] > actual["image"]
     assert abs(actual["minimum-pitch"] - 18) < 0.05
     assert 16.5 < actual["multiple-pitch"] < 18.0
+
+def test_at_least_edges_are_used_only_when_lines_fit(tmp_path: Path):
+    template = Path(__file__).resolve().parents[1] / "src/docx_typst/template.typ"
+    (tmp_path / "template.typ").write_bytes(template.read_bytes())
+    Image.new("RGB", (20, 32), "blue").save(tmp_path / "tall.png")
+    source = tmp_path / "main.typ"
+    source.write_text(
+        """#import "template.typ": *
+#let example = [Regular words that can wrap#linebreak()Second
+  #docx-inline-image("tall.png", width: 20pt, height: 32pt)
+  #linebreak()Third]
+#let edges = ((10pt, 3pt), (32pt, 7pt), (10pt, 3pt))
+#let p(edges) = docx-para(line-spacing-rule: "at-least", line-spacing-pt: 18pt,
+  word-at-least-edges: edges, before: 0pt, after: 0pt, example)
+#context metadata((
+  fit: measure(p(edges), width: 225pt).height / 1pt,
+  narrow: measure(p(edges), width: 80pt).height / 1pt,
+  fallback: measure(p(()), width: 80pt).height / 1pt,
+  changed: measure(p(edges.slice(0, 2)), width: 225pt).height / 1pt,
+  normal: measure(p(()), width: 225pt).height / 1pt,
+))
+""",
+        encoding="utf8",
+    )
+    actual = json.loads(typst.query(str(source), "metadata", field="value", one=True))
+    assert abs(actual["fit"] - 75) < 0.05
+    assert actual["narrow"] == actual["fallback"]
+    assert actual["changed"] == actual["normal"]

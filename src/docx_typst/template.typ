@@ -139,6 +139,27 @@
   body
 }
 
+// Word pads the ascent of each At least line independently. Use the
+// measured Word face metrics for supported table lines, but leave automatic
+// reflow to the normal paragraph whenever any explicit line no longer fits.
+#let docx-at-least-lines(body, align-name, edges, target) = layout(region => {
+  let lines = ([],)
+  let pieces = if body.func() == [].func() { body.children } else { (body,) }
+  for piece in pieces {
+    if piece.func() == linebreak { lines.push([]) }
+    else { lines.last() += piece }
+  }
+  if lines.len() != edges.len() or lines.any(line => measure(line).width > region.width) {
+    std.align(docx-align(align-name), body)
+  } else {
+    stack(dir: ttb, spacing: 0pt, ..lines.zip(edges).map(((line, (asc, desc))) => {
+      std.align(docx-align(align-name), text(
+        top-edge: calc.max(asc, target - desc), bottom-edge: -desc, line,
+      ))
+    }))
+  }
+})
+
 #let docx-para(
   styles: (:),
   style: "Normal",
@@ -150,6 +171,7 @@
   line-spacing-pt: auto,
   line-spacing-rule: auto,
   word-line-metrics: none,
+  word-at-least-edges: (),
   word-cell-start: false,
   left-indent: auto,
   right-indent: auto,
@@ -200,7 +222,12 @@
       width: 100%,
     )[
       #pad(left: left-value - hanging, right: right-value)[
-        #std.align(docx-align(align-name))[#content]
+        #let mode = if line-spacing-rule != auto { line-spacing-rule } else { spec.at("line-spacing-rule", default: none) }
+        #let target = if line-spacing-pt != auto { line-spacing-pt } else { spec.at("line-spacing-pt", default: none) }
+        #if (word-at-least-edges.len() > 0 and mode == "at-least" and target != none and
+            not justify and first-value == 0pt and leading == auto and spec.at("leading", default: none) == none) {
+          docx-at-least-lines(content, align-name, word-at-least-edges, target)
+        } else { std.align(docx-align(align-name), content) }
       ]
     ]
     if after-value > 0pt { v(after-value) }

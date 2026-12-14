@@ -297,9 +297,16 @@ takes a multiplier in `line-spacing`. Re-export retains Word's distinct `exact`,
 Exact lays out a fixed text frame and lets a tall inline image keep its full
 painted dimensions without increasing line pitch. At least and Multiple allow
 naturally taller text or inline objects to increase the line box. The base-font
-leading is translated to Typst's line-edge model; Word's per-line mixed-font
-placement, wrapping and clipping are not reproduced exactly. Review tight cells
-and mixed-script paragraphs in the rendered document.
+leading is translated to Typst's line-edge model. For Word table paragraphs
+using At least with explicit line breaks and supported fonts, the generated
+preview can use each line's font ascent, descent, and inline image height.
+For non-Latin runs this requires an explicit `--render-font` mapping to the
+face that Word actually rendered. The physical minimum stays in the structured
+source and is restored on DOCX export. If a line wraps or the break count changes,
+the preview uses Typst's flowing layout. Font, size, or image edits may require
+removing the generated `word-at-least-edges` hint or regenerating it from
+Word. The hint does not model Word clipping or general soft-wrapped baselines.
+Review tight cells and mixed-script paragraphs in the rendered document.
 
 New source snapshots include the rule so a Word-only rule change is not ignored
 on reimport. For snapshots from older converter versions that did not record it,

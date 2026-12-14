@@ -252,6 +252,7 @@ class Paragraph:
     native_cap_height: float | None = None
     native_flow: bool = False
     word_line_metrics: tuple[float, float] | None = None
+    word_at_least_edges: tuple[tuple[float, float], ...] = ()
 
     def plain_text(self) -> str:
         return "".join(run.text for run in self.runs if run.kind == "text")

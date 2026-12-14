@@ -377,6 +377,9 @@ def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
         return f"#docx-item({', '.join(args)})[{body}]"
     args = ["styles: docx-styles", f"style: {typst_string(paragraph.style or 'Normal')}"]
     args.extend(_paragraph_args(paragraph) + edge)
+    if paragraph.word_at_least_edges:
+        pairs = ", ".join(f"({ascent:.6f}pt, {descent:.6f}pt)" for ascent, descent in paragraph.word_at_least_edges)
+        args.append(f"word-at-least-edges: ({pairs},)")
     return f"#docx-para({', '.join(args)})[{body}]"
 
 
