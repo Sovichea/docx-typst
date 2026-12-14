@@ -252,6 +252,7 @@ class Paragraph:
     native_cap_height: float | None = None
     native_flow: bool = False
     word_line_metrics: tuple[float, float] | None = None
+    word_exact_baseline: bool = False
     word_at_least_edges: tuple[tuple[float, float], ...] = ()
     word_multiple_edges: tuple[tuple[float, float, float], ...] = ()
 

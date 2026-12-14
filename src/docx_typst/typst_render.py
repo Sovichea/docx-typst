@@ -377,6 +377,8 @@ def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
         return f"#docx-item({', '.join(args)})[{body}]"
     args = ["styles: docx-styles", f"style: {typst_string(paragraph.style or 'Normal')}"]
     args.extend(_paragraph_args(paragraph) + edge)
+    if paragraph.word_exact_baseline:
+        args.append("word-exact-baseline: 0.8")
     for key, lines in (("word-at-least-edges", paragraph.word_at_least_edges),
                        ("word-multiple-edges", paragraph.word_multiple_edges)):
         if lines:

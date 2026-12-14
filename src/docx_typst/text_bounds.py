@@ -239,7 +239,9 @@ def set_word_explicit_cell_edges(document) -> None:
                 if style is None:
                     continue
                 rule = block.line_spacing_rule or style.line_spacing_rule
-                if rule == "at-least":
+                if rule == "exact":
+                    block.word_exact_baseline = True
+                elif rule == "at-least":
                     block.word_at_least_edges = tuple(
                         (ascent, descent) for ascent, descent, _ in _word_explicit_edges(block, style))
                 elif rule == "multiple" and block.word_line_metrics is None:

@@ -96,3 +96,24 @@ def test_multiple_explicit_lines_apply_only_text_spacing(tmp_path: Path):
     assert abs(actual["double"] - 106) < 0.05
     assert actual["narrow"] == actual["fallback"]
     assert actual["reduced"] == actual["reduced-fallback"]
+
+def test_word_exact_baseline_preserves_the_fixed_box(tmp_path: Path):
+    template = Path(__file__).resolve().parents[1] / "src/docx_typst/template.typ"
+    (tmp_path / "template.typ").write_bytes(template.read_bytes())
+    source = tmp_path / "main.typ"
+    source.write_text(
+        """#import "template.typ": *
+#for pitch in (8pt, 18pt, 36pt) {
+  docx-line-layout((:), "Calibri", 11pt, "regular", "normal", "exact",
+    auto, auto, pitch, box => metadata((
+      top: box.top / 1pt, bottom: box.bottom / 1pt, gap: box.gap / 1pt,
+    )), exact-baseline: 0.8)
+}
+""",
+        encoding="utf8",
+    )
+    actual = json.loads(typst.query(str(source), "metadata", field="value"))
+    for pitch, box in zip((8, 18, 36), actual, strict=True):
+        assert abs(box["top"] - 0.8 * pitch) < 1e-6
+        assert abs(box["top"] - box["bottom"] - pitch) < 1e-6
+        assert box["gap"] == 0

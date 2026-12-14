@@ -43,7 +43,9 @@
 // Word line rules are physical or font-relative modes, whereas Typst leading
 // is a gap between line edges. Measure the base font instead of assuming its
 // cap height is a fixed fraction of its point size.
-#let docx-line-layout(spec, font, size, weight, font-style, rule, leading, multiple, points, render, word-metrics: none) = {
+#let docx-line-layout(spec, font, size, weight, font-style, rule, leading, multiple, points,
+  render, word-metrics: none, exact-baseline: none,
+) = {
   let override = if leading != auto { leading } else { spec.at("leading", default: none) }
   let mode = if rule != auto { rule } else if points != auto or multiple != auto { none }
     else { spec.at("line-spacing-rule", default: none) }
@@ -73,7 +75,10 @@
       if mode == "exact" {
         // Logical line box is fixed for text even if runs switch font. Typst
         // draws oversize glyphs rather than reproducing Word's clipping.
-        let descent = calc.min(target, calc.max(0pt, lower + (target - natural) / 2))
+        // For ordinary Word table paragraphs, use the measured baseline
+        // fraction of the fixed box, independent of the runs and pictures.
+        let descent = if exact-baseline != none { target * (1 - exact-baseline) }
+          else { calc.min(target, calc.max(0pt, lower + (target - natural) / 2)) }
         // In Word, an inline picture paints upward from the baseline but does
         // not enlarge an Exactly line. Keep its advance and painted dimensions.
         show <docx-inline-picture>: it => context {
@@ -173,6 +178,7 @@
   line-spacing-pt: auto,
   line-spacing-rule: auto,
   word-line-metrics: none,
+  word-exact-baseline: none,
   word-at-least-edges: (),
   word-multiple-edges: (),
   word-cell-start: false,
@@ -237,7 +243,7 @@
       ]
     ]
     if after-value > 0pt { v(after-value) }
-  }, word-metrics: word-line-metrics)
+  }, word-metrics: word-line-metrics, exact-baseline: word-exact-baseline)
 }
 
 #let docx-heading(

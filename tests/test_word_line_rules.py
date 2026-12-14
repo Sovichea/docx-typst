@@ -148,3 +148,33 @@ def test_word_multiple_edges_preserve_editable_spacing_and_padding(tmp_path: Pat
         assert cell.paragraphs[0].text.count("\n") == 2
         bottom = cell._tc.tcPr.find(qn("w:tcMar")).find(qn("w:bottom"))
         assert bottom.get(qn("w:w")) == "75"
+
+def test_exact_baseline_hint_includes_inherited_cell_rule(tmp_path: Path):
+    word = Document()
+    named = word.styles.add_style("Exact", WD_STYLE_TYPE.PARAGRAPH)
+    named.base_style = word.styles["Normal"]
+    named.paragraph_format.line_spacing = Pt(18)
+    word.add_paragraph("Body keeps its existing preview", style=named)
+    cell = word.add_table(rows=1, cols=1).cell(0, 0)
+    cell.paragraphs[0].style = named
+    cell.paragraphs[0].add_run("First").add_break()
+    cell.paragraphs[0].add_run("Second")
+    cell.add_paragraph("Another exact paragraph", style=named)
+    other = cell.add_paragraph("Minimum override", style=named)
+    other.paragraph_format.line_spacing = Pt(18)
+    other.paragraph_format.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
+    source = tmp_path / "source.docx"
+    word.save(source)
+    docx_to_typst(source, tmp_path / "project")
+    entry = tmp_path / "project/main.typ"
+    text = entry.read_text(encoding="utf8")
+    assert text.count("word-exact-baseline: 0.8") == 2
+    result = tmp_path / "result.docx"
+    typst_to_docx(entry, result, strict=True)
+    paragraphs = Document(result).tables[0].cell(0, 0).paragraphs
+    for p in paragraphs[:2]:
+        assert p.paragraph_format.line_spacing_rule is None
+        assert p.style.paragraph_format.line_spacing_rule == WD_LINE_SPACING.EXACTLY
+        assert p.style.paragraph_format.line_spacing.pt == 18
+    assert paragraphs[0].text == "First\nSecond"
+    assert paragraphs[2].paragraph_format.line_spacing_rule == WD_LINE_SPACING.AT_LEAST

@@ -295,7 +295,10 @@ takes a multiplier in `line-spacing`. Re-export retains Word's distinct `exact`,
 `atLeast` and `auto` rule and values. These settings do not alter cell padding.
 
 Exact lays out a fixed text frame and lets a tall inline image keep its full
-painted dimensions without increasing line pitch. At least and Multiple allow
+painted dimensions without increasing line pitch. Ordinary imported Word
+table paragraphs also use an explicit preview baseline at 80% of the fixed
+line height. This follows the observed Word placement; it does not emulate
+Word clipping or change the exported height. At least and Multiple allow
 naturally taller text or inline objects to increase the line box. The base-font
 leading is translated to Typst's line-edge model. For supported table
 paragraphs with explicit line breaks, the preview uses each line's font
