@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from colorsys import hls_to_rgb, rgb_to_hls
 from typing import Any
 
 from docx.enum.style import WD_STYLE_TYPE
 
 from .model import Block, TableBlock, TableCell
-from .ooxml import attr, first, local_name, on_off, twips, xpath
+from .ooxml import Theme, attr, first, local_name, on_off, twips, xpath
 
 
 class TableMixin:
@@ -116,7 +117,7 @@ class TableMixin:
                     colspan=span,
                     rowspan=1,
                     fill=fill,
-                    borders=_table_border_map(tc_pr, "tcBorders"),
+                    borders=_table_border_map(tc_pr, "tcBorders", theme=self.theme),
                     no_wrap=first(tc_pr, "./w:noWrap") is not None,
                     insets={**row_insets, **_table_margin_map(first(tc_pr, "./w:tcMar"), rtl=rtl)},
                     valign=valign,
@@ -135,12 +136,12 @@ class TableMixin:
                 (cell.col + cell.colspan for row in row_cells for cell in row), default=1
             )
             columns = [None] * max_cols
-        border_map = _table_border_map(tbl_pr)
+        border_map = _table_border_map(tbl_pr, theme=self.theme)
         if style_name:
             try:
                 style = self.docx.styles[style_name]
                 while style is not None:
-                    inherited = _table_border_map(first(style.element, "./w:tblPr"))
+                    inherited = _table_border_map(first(style.element, "./w:tblPr"), theme=self.theme)
                     border_map = {**inherited, **border_map}
                     style = style.base_style
             except KeyError:
@@ -224,7 +225,7 @@ def _cell_fill(tc_pr: Any, theme: Any) -> str | None:
     return None
 
 
-def _table_border_map(tbl_pr: Any, tag: str = "tblBorders") -> dict[str, str]:
+def _table_border_map(tbl_pr: Any, tag: str = "tblBorders", *, theme: Theme | None = None) -> dict[str, str]:
     borders = first(tbl_pr, "./w:" + tag)
     values = {}
     if borders is None:
@@ -243,10 +244,37 @@ def _table_border_map(tbl_pr: Any, tag: str = "tblBorders") -> dict[str, str]:
         # Word's automatic border paint renders black on the normal page.
         # The Typst template's gray default is not a Word color fallback.
         color = attr(node, "w:color", "auto")
+        if theme is not None:
+            base = theme.color(attr(node, "w:themeColor"))
+            if base:
+                color = _theme_border_paint(base, attr(node, "w:themeTint"), attr(node, "w:themeShade"))
         if color.lower() == "auto":
             color = "000000"
         values[edge] = f'{_pt(width)} + rgb("#{color.upper()}")'
     return values
+
+
+def _theme_border_paint(base: str, tint: str | None, shade: str | None) -> str:
+    """Resolve Word border paint without changing document-wide theme handling."""
+    digits = base.lstrip("#")
+    if not (tint or shade):
+        return digits
+    try:
+        channels = [int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        tint_factor = int(tint, 16) / 255 if tint else 1
+        shade_factor = int(shade, 16) / 255 if shade else 1
+    except ValueError:
+        return digits
+    if tint_factor == shade_factor == 1:
+        return digits
+    # Word applies border tint/shade to HSL lightness, rather than to
+    # individual channels. Match the quantized values in the Word fixture.
+    scale = 240
+    h, light, saturation = [round(scale * v) for v in rgb_to_hls(*channels)]
+    light = round(light * shade_factor)
+    light = round(light + (scale - light) * (1 - tint_factor))
+    rgb = hls_to_rgb(h / scale, light / scale, saturation / scale)
+    return "".join(f"{max(0, min(255, int(v * 255 + 1e-9))):02X}" for v in rgb)
 
 
 def _uniform_stroke(values: dict[str, str]) -> str | None:
