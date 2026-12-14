@@ -54,3 +54,65 @@ def test_font_embedding_is_opt_in(tmp_path, monkeypatch):
     assert "font_embedding" not in convert(source, tmp_path / "default.docx")
     report = convert(source, tmp_path / "opt-in.docx", embed_fonts=True)
     assert report["font_embedding"]["embedded"] == {"Test Editable": ["embedRegular"]}
+
+def test_word_origin_preserves_fallback_for_new_legacy_and_edited_projects(tmp_path, monkeypatch):
+    from docx_typst import docx_to_typst
+    from docx_typst.source_origin import WORD_ORIGIN
+
+    windows_fonts = tmp_path / "Windows" / "Fonts"
+    windows_fonts.mkdir(parents=True)
+    face = windows_fonts / "TestEditable.ttf"
+    make_font(face, "Test Editable", 0)
+    monkeypatch.setenv("WINDIR", str(windows_fonts.parent))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(font_embedding, "_system_font_paths", lambda: iter([face]))
+
+    word = Document()
+    word.add_paragraph("Before ").add_run("\u1797\u17b6\u179f\u17b6").font.name = "Test Editable"
+    original = tmp_path / "original.docx"
+    word.save(original)
+    project = tmp_path / "imported"
+    docx_to_typst(original, project)
+    main = project / "main.typ"
+    typ = main.read_text(encoding="utf8")
+    assert WORD_ORIGIN in typ
+
+    def font_parts(docx):
+        with ZipFile(docx) as z:
+            return [name for name in z.namelist() if name.startswith("word/fonts/")]
+
+    for name, content, expected in [
+        ("unmodified", typ, "Before"),
+        ("legacy", typ.replace(WORD_ORIGIN + "\n", ""), "Before"),
+        ("edited", typ.replace("Before", "After"), "After"),
+        ("marker-only", WORD_ORIGIN + typ[typ.index("\n\n"):], "Before"),
+    ]:
+        # No manifest in the export folder and a renamed Typst entrypoint.
+        entry = tmp_path / (name + ".typ")
+        entry.write_text(content, encoding="utf8")
+        out = tmp_path / (name + ".docx")
+        report = convert(entry, out, strict=True)
+        assert report["font_embedding_policy"] == "no-new-word-origin", name
+        assert not font_parts(out), name
+        p = Document(out).paragraphs[0]
+        assert p.text.startswith(expected) and p.runs[-1].font.name == "Test Editable"
+
+    explicit = tmp_path / "explicit.docx"
+    report = convert(main, explicit, strict=True, embed_fonts=True)
+    assert report["font_embedding_policy"] == "explicit"
+    assert report["font_embedding"]["embedded"]["Test Editable"] == ["embedRegular"]
+    assert len(font_parts(explicit)) == 1
+
+    reference = Document()
+    font_embedding.embed_document_fonts(reference, {"Test Editable"})
+    reference_path = tmp_path / "reference.docx"
+    reference.save(reference_path)
+    retained = tmp_path / "reference-export.docx"
+    assert convert(main, retained, reference=reference_path, strict=True)["font_embedding_policy"] == "no-new-word-origin"
+    assert len(font_parts(retained)) == 1
+
+    native = tmp_path / "native.typ"
+    native.write_text('#text(font: "Test Editable")[\u1797\u17b6\u179f\u17b6]', encoding="utf8")
+    old = tmp_path / "native.docx"
+    assert convert(native, old, strict=True)["font_embedding_policy"] == "legacy-script"
+    assert len(font_parts(old)) == 1

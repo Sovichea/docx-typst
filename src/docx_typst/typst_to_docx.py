@@ -14,6 +14,7 @@ from . import __version__
 from .docx_render import DocxWriter
 from .computed import materialize_computed
 from .static_render import materialize_static_blocks
+from .source_origin import is_word_origin
 from .typst_parser import parse_typst_text
 
 
@@ -29,7 +30,9 @@ def convert(
     if not source.is_file():
         raise FileNotFoundError(source)
     output_path = Path(output)
-    text = source.read_text(encoding="utf-8")
+    original_text = source.read_text(encoding="utf-8")
+    word_origin = is_word_origin(original_text)
+    text = original_text
     text, computed_values = materialize_computed(source, text)
     text, static_warnings = materialize_static_blocks(source, text, source.parent)
     document = parse_typst_text(source, text)
@@ -53,8 +56,9 @@ def convert(
             base=source.parent,
             reference=Path(reference) if reference else None,
             embed_fonts=embed_fonts,
+            word_origin=word_origin,
         )
-        writer.source_text = source.read_text(encoding="utf-8")
+        writer.source_text = original_text
         writer.write()
 
         status = "completed"
@@ -75,6 +79,7 @@ def convert(
             "output_file": output_path.name,
             "generator": f"docx-typst {__version__}",
             "status": "rejected" if blocked else status,
+            "font_embedding_policy": writer.font_embedding_policy,
             "counts": counts,
             "page": document.page.as_dict(),
             "diagnostics": [item.as_dict() for item in document.diagnostics],

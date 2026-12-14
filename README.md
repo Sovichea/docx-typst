@@ -246,7 +246,13 @@ Use `typst-to-docx main.typ --output quotation.docx --embed-fonts`
 TrueType faces that permit editable embedding. The conversion report lists the
 families and faces embedded, and any requested family it could not embed.
 Font collections, variable fonts and preview-only/restricted fonts are not
-embedded by this option. Without the flag, the existing script-font behavior is unchanged.
+embedded by this option. Without the flag, native Typst projects keep their
+legacy script-font behavior. Word-origin projects reconstructed by
+`docx-to-typst` do not add embedded fonts by default, because substituting a
+locally installed font for Word's existing fallback can change wrapping.
+An explicit `--reference` may already contain embedded faces; this policy does
+not remove them. Keep the generated origin comment when renaming or copying
+the project. The conversion report records the policy used.
 
 ### Optional font extraction (Word to Typst)
 

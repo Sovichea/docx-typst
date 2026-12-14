@@ -174,7 +174,7 @@ Avoid promising identical page counts when Word's flow differs. Correct the unde
 
 ## Fonts and final delivery
 
-Font substitution can change both glyph size and row geometry, particularly for Khmer and other scripts. Check the font used in the Word render, not just the family named in the source. The exporter can embed available regular Khmer script fonts when their embedding rights permit it; verify that the font is actually used after Word opens and saves the document.
+Font substitution can change both glyph size and row geometry, particularly for Khmer and other scripts. Check the font used in the Word render, not just the family named in the source. Re-export of a reconstructed Word project does not add embedded fonts by default; a newly embedded face can override Word's fallback without changing the declared family. Keep the generated origin comment with the editable source. Opt in with `--embed-fonts` when embedding is intended, then verify Word's actual font and wrapping.
 
 Before delivery, confirm that the requested source and DOCX were updated, the final render was inspected, relevant tests passed, and the working tree contains only intended changes. Report material remaining limitations and the scope of verification. Include the commit identifier when converter or workflow changes were committed.
 
