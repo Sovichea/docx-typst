@@ -87,6 +87,7 @@ class StyleDef:
     word_page_line_spacing_pt: float | None = None
     line_spacing: float | None = None
     line_spacing_pt: float | None = None
+    line_spacing_rule: str | None = None
     left_indent: float | None = None
     right_indent: float | None = None
     first_line_indent: float | None = None
@@ -125,6 +126,7 @@ class StyleDef:
             "word_page_line_spacing_pt",
             "line_spacing",
             "line_spacing_pt",
+            "line_spacing_rule",
             "left_indent",
             "right_indent",
             "first_line_indent",
@@ -236,6 +238,7 @@ class Paragraph:
     space_after: float | None = None
     line_spacing: float | None = None
     line_spacing_pt: float | None = None
+    line_spacing_rule: str | None = None
     keep_with_next: bool | None = None
     keep_lines: bool | None = None
     page_break_before: bool | None = None

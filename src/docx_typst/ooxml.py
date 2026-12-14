@@ -418,8 +418,10 @@ class StyleResolver:
         if line is not None:
             if rule in {"exact", "atLeast"}:
                 result["line_spacing_pt"] = twips(line, 0.0)
+                result["line_spacing_rule"] = "exact" if rule == "exact" else "at-least"
             else:
                 result["line_spacing"] = float(line) / 240.0
+                result["line_spacing_rule"] = "multiple"
         for key, name in (
             ("keep_with_next", "keepNext"),
             ("keep_lines", "keepLines"),

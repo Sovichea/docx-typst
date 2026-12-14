@@ -65,6 +65,15 @@ HIGHLIGHT_MAP = {
 }
 
 
+def _apply_line_spacing(fmt: Any, spec: StyleDef | Paragraph) -> None:
+    if spec.line_spacing_rule != "multiple" and spec.line_spacing_pt is not None:
+        fmt.line_spacing = Pt(spec.line_spacing_pt)
+        fmt.line_spacing_rule = (WD_LINE_SPACING.AT_LEAST if spec.line_spacing_rule == "at-least"
+                                 else WD_LINE_SPACING.EXACTLY)
+    elif spec.line_spacing is not None:
+        fmt.line_spacing = spec.line_spacing
+
+
 class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
     def __init__(
         self,
@@ -266,10 +275,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         if spec.space_after is not None or spec.word_after is not None:
             value = spec.word_after if spec.word_after is not None else spec.space_after
             paragraph.space_after = Pt(value)
-        if spec.line_spacing_pt is not None:
-            paragraph.line_spacing = Pt(spec.line_spacing_pt)
-        elif spec.line_spacing is not None:
-            paragraph.line_spacing = spec.line_spacing
+        _apply_line_spacing(paragraph, spec)
         if spec.left_indent is not None:
             paragraph.left_indent = Pt(spec.left_indent)
         if spec.right_indent is not None:
@@ -418,7 +424,8 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         spec = self.model.styles.get(block.style or "Normal")
         if weak and spec is not None and spec.word_before is not None:
             weak = spec.word_before
-        if weak and block.native_cap_height is not None and block.line_spacing_pt is not None:
+        if (weak and block.native_cap_height is not None and block.line_spacing_pt is not None
+                and block.line_spacing_rule != "at-least"):
             # A standalone native text block starts at the cap edge and ends
             # at its final baseline. Word includes the whole first line box;
             # account for that box in the automatic gap, without changing its
@@ -467,11 +474,13 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
             if line is None:
                 line = paragraph.style.paragraph_format.line_spacing
                 rule = paragraph.style.paragraph_format.line_spacing_rule
-            if rule == WD_LINE_SPACING.EXACTLY:
+            explicit_rule = block.line_spacing_rule or (spec.line_spacing_rule if spec else None)
+            if rule == WD_LINE_SPACING.EXACTLY and explicit_rule != "exact":
                 paragraph.paragraph_format.line_spacing = line
                 paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
-            if not paragraph.text.strip():
-                # An image-only line has no text baseline to preserve.
+            if not paragraph.text.strip() and explicit_rule is None:
+                # An image-only line has no text baseline to preserve unless
+                # the source explicitly specifies a Word line box.
                 paragraph.paragraph_format.line_spacing = 1.0
                 for image_run in paragraph.runs:
                     image_run.font.size = Pt(1)
@@ -513,10 +522,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
             fmt.space_before = Pt(block.space_before)
         if block.space_after is not None:
             fmt.space_after = Pt(block.space_after)
-        if block.line_spacing_pt is not None:
-            fmt.line_spacing = Pt(block.line_spacing_pt)
-        elif block.line_spacing is not None:
-            fmt.line_spacing = block.line_spacing
+        _apply_line_spacing(fmt, block)
         if block.indent_left is not None:
             fmt.left_indent = Pt(block.indent_left)
         if block.indent_right is not None:

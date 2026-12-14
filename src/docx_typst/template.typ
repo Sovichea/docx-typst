@@ -35,6 +35,51 @@
   else { 7pt }
 }
 
+// Word line rules are physical or font-relative modes, whereas Typst leading
+// is a gap between line edges. Measure the base font instead of assuming its
+// cap height is a fixed fraction of its point size.
+#let docx-line-layout(spec, font, size, weight, font-style, rule, leading, multiple, points, render) = {
+  let override = if leading != auto { leading } else { spec.at("leading", default: none) }
+  let mode = if rule != auto { rule } else if points != auto or multiple != auto { none }
+    else { spec.at("line-spacing-rule", default: none) }
+  let target = if points != auto { points } else { spec.at("line-spacing-pt", default: none) }
+  let factor = if multiple != auto { multiple } else { spec.at("line-spacing", default: none) }
+  if (override != none or mode == none or
+      (mode in ("exact", "at-least") and target == none) or
+      (mode == "multiple" and factor == none)) {
+    let gap = if override != none { override } else { docx-leading(spec, size, multiple, points) }
+    render((gap: gap, top: "cap-height", bottom: "baseline"))
+  } else {
+    context {
+      let sample = text(font: font, size: size, weight: weight, style: font-style)[H]
+      let upper = measure(text(top-edge: "ascender", bottom-edge: "baseline", sample)).height
+      let lower = measure(text(top-edge: "baseline", bottom-edge: "descender", sample)).height
+      let natural = upper + lower
+      // Typst's ascender/descender excludes the font line gap. Use the
+      // established Word single-line estimate as a floor, not a ceiling.
+      let single = calc.max(natural, size * 1.2)
+      if mode == "exact" {
+        // Logical line box is fixed for text even if runs switch font. Typst
+        // draws oversize glyphs rather than reproducing Word's clipping.
+        let descent = calc.min(target, calc.max(0pt, lower + (target - natural) / 2))
+        // In Word, an inline picture paints upward from the baseline but does
+        // not enlarge an Exactly line. Keep its advance and painted dimensions.
+        show <docx-inline-picture>: it => context {
+          let width = if it.width == auto { measure(it.body).width } else { it.width }
+          box(width: width, height: 0pt)[#place(bottom + left, it.body)]
+        }
+        render((gap: 0pt, top: target - descent, bottom: -descent))
+      } else {
+        // At least / Multiple use natural per-run edges so large fonts and
+        // inline art can grow the line. Extra leading is based on the base
+        // font; Typst does not distribute it per line the way Word does.
+        let pitch = if mode == "at-least" { calc.max(target, single) } else { factor * single }
+        render((gap: calc.max(0pt, pitch - natural), top: "ascender", bottom: "descender"))
+      }
+    }
+  }
+}
+
 // Word specifies physical distances from the page edges. Typst's ascent
 // and descent are relative to body boundaries, so use the full margin region
 // and align the flowing story to the appropriate edge.
@@ -91,6 +136,7 @@
   leading: auto,
   line-spacing: auto,
   line-spacing-pt: auto,
+  line-spacing-rule: auto,
   left-indent: auto,
   right-indent: auto,
   first-line-indent: auto,
@@ -114,39 +160,37 @@
   let left-value = if left-indent != auto { left-indent } else { spec.at("left-indent", default: 0pt) }
   let right-value = if right-indent != auto { right-indent } else { spec.at("right-indent", default: 0pt) }
   let first-value = if first-line-indent != auto { first-line-indent } else { spec.at("first-line-indent", default: 0pt) }
-  let leading = if leading != auto { leading } else {
-    let style-leading = spec.at("leading", default: none)
-    if style-leading != none { style-leading } else { docx-leading(spec, size, line-spacing, line-spacing-pt) }
-  }
   let justify = spec.at("justify", default: false) or align-name == "justify"
   let break-before = if page-break-before != auto { page-break-before } else { spec.at("page-break-before", default: false) }
   let sticky = if keep-with-next != auto { keep-with-next } else { spec.at("keep-with-next", default: false) }
   let unbreakable = if keep-lines != auto { keep-lines } else { spec.at("keep-lines", default: false) }
   if break-before { pagebreak(weak: true) }
-  set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking)
-  let hanging = calc.max(0pt, -first-value)
-  set par(justify: justify, leading: leading,
-    first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
-  let content = body
-  if content == [] { content = text("\u{200B}") }
-  if spec.at("underline", default: false) { content = underline(content) }
-  if spec.at("strike", default: false) { content = strike(content) }
-  if spec.at("small-caps", default: false) { content = smallcaps(content) }
-  if spec.at("all-caps", default: false) { content = upper(content) }
-  if bookmarks.len() > 0 {
-    for name in bookmarks { docx-anchor(name) }
-  }
-  if before-value > 0pt { v(before-value, weak: true) }
-  block(
-    sticky: sticky,
-    breakable: not unbreakable,
-    width: 100%,
-  )[
-    #pad(left: left-value - hanging, right: right-value)[
-      #std.align(docx-align(align-name))[#content]
+  docx-line-layout(spec, font, size, weight, font-style, line-spacing-rule, leading, line-spacing, line-spacing-pt, geometry => {
+    set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking, top-edge: geometry.top, bottom-edge: geometry.bottom)
+    let hanging = calc.max(0pt, -first-value)
+    set par(justify: justify, leading: geometry.gap,
+      first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
+    let content = body
+    if content == [] { content = text("\u{200B}") }
+    if spec.at("underline", default: false) { content = underline(content) }
+    if spec.at("strike", default: false) { content = strike(content) }
+    if spec.at("small-caps", default: false) { content = smallcaps(content) }
+    if spec.at("all-caps", default: false) { content = upper(content) }
+    if bookmarks.len() > 0 {
+      for name in bookmarks { docx-anchor(name) }
+    }
+    if before-value > 0pt { v(before-value, weak: true) }
+    block(
+      sticky: sticky,
+      breakable: not unbreakable,
+      width: 100%,
+    )[
+      #pad(left: left-value - hanging, right: right-value)[
+        #std.align(docx-align(align-name))[#content]
+      ]
     ]
-  ]
-  if after-value > 0pt { v(after-value) }
+    if after-value > 0pt { v(after-value) }
+  })
 }
 
 #let docx-heading(
@@ -159,6 +203,7 @@
   leading: auto,
   line-spacing: auto,
   line-spacing-pt: auto,
+  line-spacing-rule: auto,
   left-indent: auto,
   right-indent: auto,
   first-line-indent: auto,
@@ -180,10 +225,6 @@
   let after-value = if after != auto { after } else { spec.at("after", default: 6pt) }
   let left-value = if left-indent != auto { left-indent } else { spec.at("left-indent", default: 0pt) }
   let right-value = if right-indent != auto { right-indent } else { spec.at("right-indent", default: 0pt) }
-  let leading = if leading != auto { leading } else {
-    let style-leading = spec.at("leading", default: none)
-    if style-leading != none { style-leading } else { docx-leading(spec, size, line-spacing, line-spacing-pt) }
-  }
   let break-before = if page-break-before != auto { page-break-before } else { spec.at("page-break-before", default: false) }
   if break-before { pagebreak(weak: true) }
   if bookmarks.len() > 0 {
@@ -193,18 +234,20 @@
   let hanging = calc.max(0pt, -first-value)
   let sticky = if keep-with-next != auto { keep-with-next } else { spec.at("keep-with-next", default: true) }
   let unbreakable = if keep-lines != auto { keep-lines } else { spec.at("keep-lines", default: false) }
-  let heading-body = heading(level: level, outlined: true, bookmarked: true, {
-    set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking)
-    set par(leading: leading, first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
-    body
-  })
-  if before-value > 0pt { v(before-value, weak: true) }
-  block(sticky: sticky, breakable: not unbreakable)[
-    #pad(left: left-value - hanging, right: right-value)[
-      #std.align(docx-align(align-name))[#heading-body]
+  docx-line-layout(spec, font, size, weight, font-style, line-spacing-rule, leading, line-spacing, line-spacing-pt, geometry => {
+    let heading-body = heading(level: level, outlined: true, bookmarked: true, {
+      set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking, top-edge: geometry.top, bottom-edge: geometry.bottom)
+      set par(leading: geometry.gap, first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
+      body
+    })
+    if before-value > 0pt { v(before-value, weak: true) }
+    block(sticky: sticky, breakable: not unbreakable)[
+      #pad(left: left-value - hanging, right: right-value)[
+        #std.align(docx-align(align-name))[#heading-body]
+      ]
     ]
-  ]
-  if after-value > 0pt { v(after-value) }
+    if after-value > 0pt { v(after-value) }
+  })
 }
 
 #let docx-item(
@@ -219,6 +262,7 @@
   leading: auto,
   line-spacing: auto,
   line-spacing-pt: auto,
+  line-spacing-rule: auto,
   left-indent: auto,
   first-line-indent: auto,
   gutter: 4pt,
@@ -233,10 +277,6 @@
   let tracking = spec.at("tracking", default: 0pt)
   let before-value = if before != auto { before } else { spec.at("before", default: 0pt) }
   let after-value = if after != auto { after } else { spec.at("after", default: 0pt) }
-  let leading = if leading != auto { leading } else {
-    let style-leading = spec.at("leading", default: none)
-    if style-leading != none { style-leading } else { docx-leading(spec, size, line-spacing, line-spacing-pt) }
-  }
   let mark = if marker == auto {
     if kind == "number" { "1." } else { "\u{2022}" }
   } else { marker }
@@ -245,25 +285,27 @@
     -first-line-indent
   } else { 18pt }
   let marker-column = calc.max(0pt, left-value - hanging-value)
-  set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking)
-  set par(leading: leading)
-  if before-value > 0pt { v(before-value, weak: true) }
-  block(width: 100%)[
-    #pad(left: marker-column)[
-      #grid(
-        columns: (hanging-value, 1fr),
-        align: (right, left),
-        gutter: gutter,
-        text[#mark],
-        body,
-      )
+  docx-line-layout(spec, font, size, weight, font-style, line-spacing-rule, leading, line-spacing, line-spacing-pt, geometry => {
+    set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking, top-edge: geometry.top, bottom-edge: geometry.bottom)
+    set par(leading: geometry.gap)
+    if before-value > 0pt { v(before-value, weak: true) }
+    block(width: 100%)[
+      #pad(left: marker-column)[
+        #grid(
+          columns: (hanging-value, 1fr),
+          align: (right, left),
+          gutter: gutter,
+          text[#mark],
+          body,
+        )
+      ]
     ]
-  ]
-  if after-value > 0pt { v(after-value) }
+    if after-value > 0pt { v(after-value) }
+  })
 }
 
 #let docx-inline-image(path, width: auto, height: auto, alt: none, fit: "cover") = {
-  box(image(path, width: width, height: height, alt: alt, fit: fit))
+  [#box(width: width, image(path, width: width, height: height, alt: alt, fit: fit))<docx-inline-picture>]
 }
 
 #let docx-image(

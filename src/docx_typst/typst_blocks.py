@@ -349,6 +349,9 @@ class BlockBuilderMixin:
             value = call.arg(key)
             if value is not None:
                 setattr(paragraph, attr_name, length_to_pt(value))
+        rule = call.arg("line-spacing-rule")
+        if rule in ("exact", "at-least", "multiple"):
+            paragraph.line_spacing_rule = rule
         value = call.arg("line-spacing")
         if value is not None:
             paragraph.line_spacing = float(value)

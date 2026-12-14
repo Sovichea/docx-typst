@@ -84,10 +84,12 @@ def style_entry(name: str, spec: StyleDef) -> str:
             fields.append(f"{key.replace(chr(95), chr(45))}: {format_length(getattr(spec, key))}")
     if spec.word_after is not None:
         fields.append(f"word-after: {format_length(spec.word_after)}")
+    if spec.line_spacing_rule is not None:
+        fields.append(f"line-spacing-rule: {typst_string(spec.line_spacing_rule)}")
     if spec.line_spacing is not None:
         fields.append(f"line-spacing: {format_number(spec.line_spacing)}")
     if spec.line_spacing_pt is not None:
-        fields.append(f"line-spacing-pt: {format_length(spec.line_spacing_pt)}")
+        fields.append(f"line-spacing-pt: {format_number(spec.line_spacing_pt)}pt")
     if spec.left_indent is not None:
         fields.append(f"left-indent: {format_length(spec.left_indent)}")
     if spec.right_indent is not None:
@@ -368,10 +370,12 @@ def _paragraph_args(paragraph: Paragraph, *, for_list: bool = False) -> list[str
         args.append(f"before: {format_length(paragraph.space_before)}")
     if paragraph.space_after is not None:
         args.append(f"after: {format_length(paragraph.space_after)}")
+    if paragraph.line_spacing_rule is not None:
+        args.append(f"line-spacing-rule: {typst_string(paragraph.line_spacing_rule)}")
     if paragraph.line_spacing is not None:
         args.append(f"line-spacing: {format_number(paragraph.line_spacing)}")
     if paragraph.line_spacing_pt is not None:
-        args.append(f"line-spacing-pt: {format_length(paragraph.line_spacing_pt)}")
+        args.append(f"line-spacing-pt: {format_number(paragraph.line_spacing_pt)}pt")
     if for_list:
         if paragraph.indent_left is not None:
             args.append(f"left-indent: {format_length(paragraph.indent_left)}")

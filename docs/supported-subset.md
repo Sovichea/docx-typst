@@ -259,3 +259,21 @@ be resolved are reported. Inline images keep dimensions and their place in a lin
 standalone images use the source paragraph alignment, indents and gaps. Unsupported
 floating anchors are reported and rendered in flow, not guessed. Vertical line-box
 and row-height differences still require Word/Typst render review.
+
+### Word line-spacing rules
+
+Reconstructed Typst keeps `line-spacing-rule` explicit at the style or paragraph
+level: `"exact"` and `"at-least"` take `line-spacing-pt`, while `"multiple"`
+takes a multiplier in `line-spacing`. Re-export retains Word's distinct `exact`,
+`atLeast` and `auto` rule and values. These settings do not alter cell padding.
+
+Exact lays out a fixed text frame and lets a tall inline image keep its full
+painted dimensions without increasing line pitch. At least and Multiple allow
+naturally taller text or inline objects to increase the line box. The base-font
+leading is translated to Typst's line-edge model; Word's per-line mixed-font
+placement, wrapping and clipping are not reproduced exactly. Review tight cells
+and mixed-script paragraphs in the rendered document.
+
+New source snapshots include the rule so a Word-only rule change is not ignored
+on reimport. For snapshots from older converter versions that did not record it,
+exact restoration can be unavailable; keep the original Typst project.

@@ -25,6 +25,8 @@ def _model_state(model, output: Path):
         result = {**base, **{k: v for k, v in own.items() if v is not None}}
         if own.get("line_spacing") is not None and own.get("line_spacing_pt") is None:
             result.pop("line_spacing_pt", None)
+        elif own.get("line_spacing_pt") is not None and own.get("line_spacing") is None:
+            result.pop("line_spacing", None)
         return result
 
     resolved = {name: {key: effective(name).get(key) for key in own}

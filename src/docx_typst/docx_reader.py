@@ -392,6 +392,7 @@ class BaseDocxReader:
                 "space_after",
                 "line_spacing",
                 "line_spacing_pt",
+                "line_spacing_rule",
                 "left_indent",
                 "right_indent",
                 "first_line_indent",

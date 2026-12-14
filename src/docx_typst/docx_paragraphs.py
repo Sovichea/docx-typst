@@ -31,6 +31,14 @@ class ParagraphMixin:
         )
         style_ppr = self.styles.style_paragraph_properties(style_id)
         direct_ppr = _diff(ppr, style_ppr)
+        # A line rule and its value are one override (their units depend on
+        # the rule). Preserve an explicit override even when its numeric
+        # value is equal to the inherited value.
+        line_keys = ("line_spacing_rule", "line_spacing_pt", "line_spacing")
+        direct_spacing = first(paragraph, "./w:pPr/w:spacing")
+        if (any(key in direct_ppr for key in line_keys)
+                or any(attr(direct_spacing, name) is not None for name in ("w:line", "w:lineRule"))):
+            direct_ppr.update({key: ppr[key] for key in line_keys if key in ppr})
 
         heading_level = _heading_level(
             style_name, style_id, style_ppr.get("outline_level")
@@ -168,6 +176,7 @@ class ParagraphMixin:
             space_after=ppr.get("space_after"),
             line_spacing=ppr.get("line_spacing"),
             line_spacing_pt=ppr.get("line_spacing_pt"),
+            line_spacing_rule=ppr.get("line_spacing_rule"),
             keep_with_next=ppr.get("keep_with_next"),
             keep_lines=ppr.get("keep_lines"),
             page_break_before=ppr.get("page_break_before"),
