@@ -137,6 +137,10 @@ class TableWriterMixin:
                     )
                 except (AttributeError, ValueError, KeyError):
                     tr_pr.append(cant_split)
+        # Legacy scalar tables can opt into visual line-box compensation.
+        # Never mix that approximation with authored four-edge overrides.
+        compensate_scalar = (block.native_text_bounds and block.cell_margins_pt is not None
+                             and not any(cell.insets for row in block.rows for cell in row))
         for row in block.rows:
             for cell in row:
                 target = table.cell(cell.row, cell.col)
@@ -152,8 +156,8 @@ class TableWriterMixin:
                     )
                 self._clear_cell(target)
                 previous_inset = getattr(self, "_cell_inset", 0.0)
-                self._cell_inset = ((cell.insets.get("left", 0) + cell.insets.get("right", 0)) / 2
-                                    if cell.insets else block.cell_margins_pt or 0.0)
+                default_inset = block.cell_margins_pt if block.cell_margins_pt is not None else 5.4
+                self._cell_inset = sum(cell.insets.get(edge, default_inset) for edge in ("left", "right")) / 2
                 self._pending_space = self._pending_block_space = 0.0
                 self._blocks(target, cell.blocks)
                 if cell.blocks and isinstance(cell.blocks[-1], Paragraph) and cell.blocks[-1].native_flow:
@@ -175,13 +179,49 @@ class TableWriterMixin:
                     marker = target.add_paragraph().paragraph_format
                     marker.space_before = marker.space_after = Pt(0)
                     marker.line_spacing = Pt(1)
-                if cell.insets or (block.native_text_bounds and block.cell_margins_pt is not None):
+                if cell.insets:
+                    self._set_cell_insets(table, target, cell, block.cell_margins_pt)
+                elif compensate_scalar:
                     from .text_bounds import native_cell_padding
-                    native_cell_padding(target, cell.insets or block.cell_margins_pt, compensate=block.native_text_bounds)
+                    native_cell_padding(target, block.cell_margins_pt)
+        if block.keep_together:
+            # cantSplit keeps each row intact, but Word can still break between
+            # rows. Chain explicit keep-together rows up to (not past) the last.
+            for row in table.rows[:-1]:
+                for paragraph in row._tr.iter(qn("w:p")):
+                    paragraph.get_or_add_pPr().get_or_add_keepNext().val = True
         self._pending_space = 0.0
         self._pending_block_space = block.space_after or 0.0
         self.counts["tables"] = self.counts.get("tables", 0) + 1
         self.counts["table_rows"] = self.counts.get("table_rows", 0) + nrows
+
+    @staticmethod
+    def _set_cell_insets(table: Any, target: Any, cell: Any, default: float | None) -> None:
+        # Keep four logical margins separate from Word paragraph line metrics.
+        values = dict(cell.insets)
+        if default is not None:
+            values = {edge: values.get(edge, default) for edge in ("top", "left", "bottom", "right")}
+        # A vertical merge is represented by a real cell on every spanned row.
+        # Set the margins on those continuation cells too, not just the anchor.
+        targets = [target._tc]
+        for row_index in range(cell.row + 1, min(cell.row + cell.rowspan, len(table.rows))):
+            col = 0
+            for tc in table.rows[row_index]._tr.tc_lst:
+                if col == cell.col:
+                    targets.append(tc)
+                    break
+                col += tc.grid_span
+        for tc in targets:
+            props = tc.get_or_add_tcPr()
+            margins = OxmlElement("w:tcMar")
+            for edge in ("top", "left", "bottom", "right"):
+                if edge not in values:
+                    continue
+                node = OxmlElement("w:" + edge)
+                node.set(qn("w:w"), str(round(values[edge] * 20)))
+                node.set(qn("w:type"), "dxa")
+                margins.append(node)
+            props.insert_element_before(margins, "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
 
     def _table_borders(self, table: Any, stroke: str, overrides: dict[str, str] | None = None, *, cell: bool = False) -> None:
         properties = table._tc.get_or_add_tcPr() if cell else table._tbl.tblPr

@@ -501,12 +501,15 @@
       let colspan = cell.at("colspan", default: 1)
       let fill = _docx-resolve(cell.at("fill", default: fields.at("fill", default: none)), col, row)
       let stroke = _docx-resolve(cell.at("stroke", default: fields.at("stroke", default: if name == "grid" { none } else { 0.5pt })), col, row)
-      let inset = _docx-resolve(cell.at("inset", default: fields.at("inset", default: if name == "grid" { 0pt } else { 5pt })), col, row)
+      let inherited = _docx-resolve(fields.at("inset", default: if name == "grid" { 0pt } else { 5pt }), col, row)
+      let inset = _docx-resolve(cell.at("inset", default: inherited), col, row)
+      let edge-inset(value, edge, axis, default) = if type(value) == dictionary {
+        value.at(edge, default: value.at(axis, default: value.at("rest", default: default)))
+      } else { value }
+      let resolved(edge, axis) = edge-inset(inset, edge, axis, edge-inset(inherited, edge, axis, 0pt))
       let alignment = _docx-resolve(cell.at("align", default: fields.at("align", default: left)), col, row)
       if columns.at(col) == auto and colspan == 1 {
-        let padding = if type(inset) == dictionary {
-          inset.at("left", default: inset.at("x", default: inset.at("rest", default: 0pt))) + inset.at("right", default: inset.at("x", default: inset.at("rest", default: 0pt)))
-        } else { inset * 2 }
+        let padding = resolved("left", "x") + resolved("right", "x")
         auto-widths.at(col) = calc.max(auto-widths.at(col), measure(cell.body).width + padding)
       }
       let edges = (:)
@@ -515,12 +518,10 @@
       } else {
         for key in ("top", "bottom", "left", "right") { edges.insert(key, repr(stroke)) }
       }
-      let insets = if type(inset) == dictionary {
-        (top: repr(inset.at("top", default: inset.at("y", default: inset.at("rest", default: 0pt)))),
-         bottom: repr(inset.at("bottom", default: inset.at("y", default: inset.at("rest", default: 0pt)))),
-         left: repr(inset.at("left", default: inset.at("x", default: inset.at("rest", default: 0pt)))),
-         right: repr(inset.at("right", default: inset.at("x", default: inset.at("rest", default: 0pt)))))
-      } else { (top: repr(inset), bottom: repr(inset), left: repr(inset), right: repr(inset)) }
+      let insets = (
+        top: repr(resolved("top", "y")), bottom: repr(resolved("bottom", "y")),
+        left: repr(resolved("left", "x")), right: repr(resolved("right", "x")),
+      )
       cells.push((row: row, col: col, rowspan: rowspan, colspan: colspan,
         body: _docx-data(cell.body), fill: repr(fill), borders: edges, insets: insets, align: repr(alignment)))
       for r in range(row, row + rowspan) {

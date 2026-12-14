@@ -47,6 +47,9 @@ class TypstParser(BlockBuilderMixin):
         self._table_settings: dict[str, Any] = {}
         self._table_par_settings: dict[str, Any] = {}
         self._paragraph_spacing = 13.2
+        self._explicit_paragraph_spacing = False
+        self._heading_block_styles: dict[int | None, dict[str, Any]] = {}
+        self._heading_text_styles: dict[int | None, dict[str, Any]] = {}
         self._layout_width: float | None = None
         self._paragraph_leading: Any = UnitValue(7, "pt")
         self._parse_depth = 0
@@ -213,6 +216,9 @@ class TypstParser(BlockBuilderMixin):
         outer_table_settings = self._table_settings.copy()
         outer_table_par_settings = self._table_par_settings.copy()
         outer_paragraph_spacing = self._paragraph_spacing
+        outer_explicit_paragraph_spacing = self._explicit_paragraph_spacing
+        outer_heading_block_styles = self._heading_block_styles.copy()
+        outer_heading_text_styles = self._heading_text_styles.copy()
         blocks: list[Block] = []
         i = 0
         length = len(text)
@@ -244,15 +250,15 @@ class TypstParser(BlockBuilderMixin):
             heading = re.match(r"^(=+)\s+(.*)$", stripped)
             if heading:
                 level = min(6, len(heading.group(1)))
-                blocks.append(
-                    Paragraph(
-                        style=f"Heading {level}",
-                        heading_level=level,
-                        native_flow=True,
-                        runs=self.inline.parse(heading.group(2)),
-                        outline_level=level - 1,
-                    )
+                paragraph = Paragraph(
+                    style=f"Heading {level}",
+                    heading_level=level,
+                    native_flow=True,
+                    runs=self.inline.parse(heading.group(2)),
+                    outline_level=level - 1,
                 )
+                self._apply_native_text_flow(paragraph)
+                blocks.append(paragraph)
                 i = line_end + 1
                 continue
             item = re.match(r"^([-+])\s+(.*)$", stripped)
@@ -287,6 +293,10 @@ class TypstParser(BlockBuilderMixin):
                     i = end
                     continue
             if stripped.startswith("#show"):
+                rule_end = self._native_heading_rule(text, i + indent)
+                if rule_end is not None:
+                    i = rule_end
+                    continue
                 strong = re.match(r"#show\s+strong\s*:\s*set\s+text\s*\(", text[i + indent:])
                 if strong:
                     inner, _ = balanced(text, i + indent + strong.end() - 1, "(", ")")
@@ -359,9 +369,9 @@ class TypstParser(BlockBuilderMixin):
                 cursor = next_end + 1
             body = text[start:end].strip()
             if body:
-                blocks.append(
-                    Paragraph(style="Normal", runs=self.inline.parse(body), native_flow=True)
-                )
+                paragraph = Paragraph(style="Normal", runs=self.inline.parse(body), native_flow=True)
+                self._apply_native_text_flow(paragraph)
+                blocks.append(paragraph)
             i = end + 1
         self._table_settings = outer_table_settings
         self._table_par_settings = outer_table_par_settings
@@ -371,6 +381,74 @@ class TypstParser(BlockBuilderMixin):
         if nested:
             self.document.default_font, self.document.default_size, self.inline.strong_weight = outer_text
         return blocks
+
+    def _native_heading_rule(self, text: str, start: int) -> int | None:
+        """Recognize the literal heading show-set rules, not arbitrary show transforms."""
+        match = re.match(
+            r"#show\s+heading(?:\.where\s*\(\s*level\s*:\s*(\d+)\s*\))?"
+            r"\s*:\s*set\s+(block|text)\s*\(",
+            text[start:],
+        )
+        if not match:
+            return None
+        inner, end = balanced(text, start + match.end() - 1, "(", ")")
+        _, args = parse_call_arguments(inner)
+        level = int(match[1]) if match[1] is not None else None
+        rules = self._heading_block_styles if match[2] == "block" else self._heading_text_styles
+        rules[level] = {**rules.get(level, {}), **args}
+        return end
+
+    @staticmethod
+    def _flow_length(value: UnitValue, font_size: float) -> float:
+        return value.value * font_size if value.unit == "em" else value.to_pt()
+
+    def _apply_native_text_flow(self, block: Paragraph) -> None:
+        """Use a tight first/last line box for explicitly sized native paragraphs."""
+        if self._parse_depth != 1:
+            return
+        level = block.heading_level
+        name = block.style or "Normal"
+        spec = self.document.styles.get(name)
+        text = {**self._heading_text_styles.get(None, {}), **self._heading_text_styles.get(level, {})}
+        spacing = {**self._heading_block_styles.get(None, {}), **self._heading_block_styles.get(level, {})}
+        if level is not None:
+            # Running style rules apply only to literal native headings. Explicit
+            # docx-styles remain authoritative where the author supplied them.
+            if spec is None and text:
+                size = text.get("size")
+                if isinstance(size, UnitValue):
+                    text["size"] = UnitValue(self._flow_length(size, self.document.default_size), "pt")
+                spec = style_from_spec(name, {"font": self.document.default_font,
+                                              "weight": "bold", **text})
+                self.document.styles[name] = spec
+            if not spacing:
+                return
+        elif not self._explicit_paragraph_spacing or spec is not None:
+            return
+
+        if level is not None and (spec is None or spec.size is None):
+            return  # Unspecified native heading typography needs separate resolution.
+        if not isinstance(self._paragraph_leading, UnitValue):
+            return
+        size = spec.size if spec and spec.size else self.document.default_size
+        font = spec.font if spec and spec.font else self.document.default_font
+        leading = self._flow_length(self._paragraph_leading, size)
+        from .text_bounds import cap_height
+        cap = cap_height(font, size)
+        if cap is None:
+            return
+        block.line_spacing_pt = cap + leading
+        if level is None:
+            block.space_before = 0.0
+            block.space_after = max(0, self._paragraph_spacing - leading)
+        else:
+            for key, name, override in (
+                ("above", "space_before", spec.word_before),
+                ("below", "space_after", spec.word_after),
+            ):
+                value = spacing.get(key, spacing.get("spacing"))
+                if override is None and isinstance(value, UnitValue):
+                    setattr(block, name, max(0, self._flow_length(value, size) - leading))
 
     def _skip_show_rule(self, text: str, start: int) -> int:
         line_end = text.find("\n", start)
@@ -440,8 +518,9 @@ class TypstParser(BlockBuilderMixin):
                     )
                 )
         elif name == "par":
-            if "spacing" in named:
-                self._paragraph_spacing = length_to_pt(named["spacing"], self._paragraph_spacing)
+            if isinstance(named.get("spacing"), UnitValue):
+                self._paragraph_spacing = self._flow_length(named["spacing"], self.document.default_size)
+                self._explicit_paragraph_spacing = True
             if "leading" in named:
                 self._paragraph_leading = named["leading"]
         elif name == "table":

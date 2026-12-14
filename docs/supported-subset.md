@@ -214,3 +214,16 @@ Caption text is editable; native automatic figure labels and placement are not g
 
 Strict mode checks known parser and writer loss paths, not full semantic or visual
 equivalence. Compare Word-rendered pages with the original before sending a quotation.
+
+### Explicit native heading and paragraph spacing
+
+Top-level literal `#set par(spacing: ...pt, leading: ...pt)` and heading show-set rules
+for literal `text` size/weight/fill and `block` above/below are supported for flowing
+native text when the heading size is explicit. Word uses an exact line box and a
+reduced inter-paragraph gap to account for the line box's own leading. Explicit Word
+style overrides are not replaced. This is not a general Typst show-rule interpreter.
+
+A literal `block(breakable: false)[#table(...)]` containing just one table, or
+`docx-table(keep-together: true)`, requests that Word chain the rows. Breakable
+tables are permitted to split between rows; the exact split may differ between
+engines. A table taller than a page cannot be guaranteed to fit as one unit.

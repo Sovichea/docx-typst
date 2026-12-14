@@ -222,6 +222,8 @@ class BlockBuilderMixin:
             if call.body is None:
                 return None
             parsed = self._parse_blocks(call.body.text, location)
+            if name == "block" and call.arg("breakable") is False and len(parsed) == 1 and isinstance(parsed[0], TableBlock):
+                parsed[0].keep_together = True
             if name == "align" and call.positional:
                 alignment = string_value(call.positional[0])
                 if alignment in {"left", "center", "right"}:
@@ -459,12 +461,12 @@ class BlockBuilderMixin:
                         for c in range(col, col + colspan):
                             if (r, c) != (row, col):
                                 covered.add((r, c))
+        inset_value = call.arg("inset", 5.0)
+        base_insets = self._table_insets(inset_value)
         inset_map = {}
         for item in call.arg("cell-insets", []):
-            if isinstance(item, list) and len(item) == 3 and isinstance(item[2], dict):
-                inset_map[(int(item[0]), int(item[1]))] = {
-                    edge: length_to_pt(value) for edge, value in item[2].items()
-                    if edge in {"top", "bottom", "left", "right"}}
+            if isinstance(item, list) and len(item) == 3:
+                inset_map[(int(item[0]), int(item[1]))] = self._table_insets(item[2], base_insets)
         fill_map: dict[tuple[int, int], str] = {}
         fills = call.arg("fills")
         if isinstance(fills, list):
@@ -484,7 +486,8 @@ class BlockBuilderMixin:
                 if isinstance(item, list) and len(item) >= 3 and isinstance(item[2], str):
                     valign_map[(int(item[0]), int(item[1]))] = item[2]
         header_rows = int(call.arg("header-rows", 0) or 0)
-        inset = length_to_pt(call.arg("inset"), 5.0)
+        inset = length_to_pt(inset_value, 5.0) if not isinstance(inset_value, dict) else 0.0
+        default_cell = base_insets if isinstance(inset_value, dict) else {}
         rows_value = call.arg("rows")
         if isinstance(rows_value, int) and rows_value > 0:
             nrows = rows_value
@@ -519,7 +522,7 @@ class BlockBuilderMixin:
                         row=r,
                         col=c,
                         fill=fill_map.get((r, c)),
-                        insets=inset_map.get((r, c), {}),
+                        insets=inset_map.get((r, c), default_cell),
                         borders=border_map.get((r, c), {}),
                         no_wrap=(r, c) in nowrap,
                         valign=valign_map.get((r, c)),
@@ -541,8 +544,22 @@ class BlockBuilderMixin:
             borders={edge: stroke_value(value) for edge, value in call.arg("borders", {}).items()},
         )
 
+    @staticmethod
+    def _table_insets(value, base=None) -> dict[str, float]:
+        """Resolve Typst's edge, axis and rest keys; explicit zero wins."""
+        edges = {"top": "y", "left": "x", "bottom": "y", "right": "x"}
+        if not isinstance(value, dict):
+            return dict.fromkeys(edges, length_to_pt(value, 5.0))
+        if base is None:
+            base = dict.fromkeys(edges, 0.0)
+        return {edge: length_to_pt(value.get(edge, value.get(axis, value.get("rest", base[edge]))), base[edge])
+                for edge, axis in edges.items()}
+
     def _native_table(self, call: TypstCall, location: str) -> TableBlock | None:
         settings = {**self._table_settings, **call.named}
+        inset_value = settings.get("inset", 5.0)
+        inset = length_to_pt(inset_value, 5.0) if not isinstance(inset_value, dict) else 0.0
+        default_cell = self._table_insets(inset_value) if isinstance(inset_value, dict) else {}
         ncols, columns_value = self._native_columns(call, location)
         gutter = length_to_pt(call.arg("column-gutter"), 0.0)
         page = self._current_page
@@ -571,11 +588,12 @@ class BlockBuilderMixin:
                         row=r,
                         col=c,
                         fill="#FFF9E7" if r == 0 else None,
+                        insets=default_cell,
                     )
                 )
             rows.append(row)
         return TableBlock(rows=rows, columns=widths or [None] * ncols,
-                          cell_margins_pt=length_to_pt(settings.get("inset"), 5.0),
+                          cell_margins_pt=inset,
                           stroke=stroke_value(settings.get("stroke", "1pt + black")),
                           native_text_bounds=True,
                           space_before=self._paragraph_spacing, space_after=self._paragraph_spacing)
