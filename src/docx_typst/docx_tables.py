@@ -100,6 +100,9 @@ class TableMixin:
                             break
                     if top is not None:
                         top.rowspan += 1
+                        top.continuation_insets[row_index] = {
+                            **row_insets, **_table_margin_map(first(tc_pr, "./w:tcMar"), rtl=rtl),
+                        }
                     for offset in range(span):
                         occupied.add((row_index, col_index + offset))
                     col_index += span

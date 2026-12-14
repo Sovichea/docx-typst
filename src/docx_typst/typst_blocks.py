@@ -471,6 +471,13 @@ class BlockBuilderMixin:
         for item in call.arg("cell-insets", []):
             if isinstance(item, list) and len(item) == 3:
                 inset_map[(int(item[0]), int(item[1]))] = self._table_insets(item[2], base_insets)
+        continuation_map = {}
+        for item in call.arg("continuation-insets", []):
+            if isinstance(item, list) and len(item) == 3 and isinstance(item[2], dict):
+                continuation_map[(int(item[0]), int(item[1]))] = {
+                    edge: length_to_pt(value) for edge, value in item[2].items()
+                    if edge in {"top", "bottom", "left", "right"}
+                }
         fill_map: dict[tuple[int, int], str] = {}
         fills = call.arg("fills")
         if isinstance(fills, list):
@@ -526,6 +533,10 @@ class BlockBuilderMixin:
                         col=c,
                         fill=fill_map.get((r, c)),
                         insets=inset_map.get((r, c), {}),
+                        continuation_insets={
+                            i: continuation_map[(i, c)] for i in range(r + 1, min(r + rowspan, nrows))
+                            if (i, c) in continuation_map
+                        },
                         borders=border_map.get((r, c), {}),
                         no_wrap=(r, c) in nowrap,
                         valign=valign_map.get((r, c)),

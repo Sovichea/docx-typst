@@ -56,8 +56,13 @@ The bundled Typst preview applies shared top and bottom row insets separately
 from the authored per-cell insets. For simple single-face Latin paragraphs with
 available static font metrics, the source also records their baseline and
 line-box ratios. These preview settings are not written into Word margins.
-Vertically merged row bands, conditional table-style spacing, mixed-script/font
-line boxes, and interactions among adjacent paragraphs can still differ.
+For a vertical merge, the preview computes row insets from the physical
+pieces and aligns the spanning body between the first and last row bands.
+`continuation-insets` records those pieces' individual overrides separately
+from the anchor; an empty entry means inherited margins. Regenerate older
+imports from Word if those overrides were not recorded. Fixed-height and
+page-split rows, conditional table-style spacing, mixed-script/font line
+boxes, and interactions among adjacent paragraphs can still differ.
 
 
 ## Images

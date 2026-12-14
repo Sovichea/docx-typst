@@ -519,6 +519,15 @@ def render_table(table: TableBlock) -> str:
         for row in table.rows for cell in row if cell.insets]
     if insets:
         lines.append(f"  cell-insets: ({', '.join(insets)},),")
+    continuations = [
+        f"({physical_row}, {cell.col}, (" + ", ".join(
+            f"{edge}: {format_number(value)}pt" for edge, value in margins.items()
+        ) + ("))" if margins else ":))")
+        for row in table.rows for cell in row
+        for physical_row, margins in sorted(cell.continuation_insets.items())
+    ]
+    if continuations:
+        lines.append(f"  continuation-insets: ({', '.join(continuations)},),")
     borders = [f"({cell.row}, {cell.col}, (" + ", ".join(
         f"{edge}: {value}" for edge, value in cell.borders.items()) + "))"
         for row in table.rows for cell in row if cell.borders]

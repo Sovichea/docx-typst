@@ -46,6 +46,12 @@ def _model_state(model, output: Path):
                 if k in {"source_part", "original_name", "derived_path", "original_path", "path",
                          "word_line_metrics", "word_row_insets", "explicit_spaces"}:
                     continue
+                if k == "continuation_insets" and all(
+                    insets == value.get("insets", {}) for insets in v.values()
+                ):
+                    # Prior exporters copied the anchor margins to each piece.
+                    # This implied state need not invalidate old snapshots.
+                    continue
                 if k in BOOLS and v is None:
                     v = current.get(k, False)
                 if k == "valign" and v is None:

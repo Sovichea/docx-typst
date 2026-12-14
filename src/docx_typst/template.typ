@@ -386,6 +386,7 @@
   merges: (),
   fills: (),
   cell-insets: (),
+  continuation-insets: (),
   cell-borders: (),
   cell-aligns: (),
   cell-no-wrap: (),
@@ -413,6 +414,10 @@
   let inset-map = (:)
   for item in cell-insets {
     inset-map.insert(str(item.at(0)) + ":" + str(item.at(1)), item.at(2))
+  }
+  let continuation-map = (:)
+  for item in continuation-insets {
+    continuation-map.insert(str(item.at(0)) + ":" + str(item.at(1)), item.at(2))
   }
   let valign-map = (:)
   let border-map = (:)
@@ -447,23 +452,31 @@
     let override = inset-map.at(key, default: (:))
     if type(override) == dictionary { defaults + override } else { resolve-inset(override) }
   }
+  // Word sizes each physical row from its own cell pieces. A spanning
+  // cell then aligns against the first and last bands of its rectangle.
+  // Its top, bottom, and continuation overrides remain separately editable.
+  let top-bands = (0pt,) * nrows
+  let bottom-bands = (0pt,) * nrows
+  if word-row-insets {
+    for r in range(0, nrows) {
+      for c in range(0, ncols) {
+        let key = str(r) + ":" + str(c)
+        if key in covered { continue }
+        let last = calc.min(nrows, r + merge-map.at(key, default: (1, 1)).at(0))
+        for i in range(r, last) {
+          let piece = str(i) + ":" + str(c)
+          let margins = if i == r { cell-insets-at(key) }
+            else { defaults + continuation-map.at(piece, default: (:)) }
+          top-bands.at(i) = calc.max(top-bands.at(i), margins.top)
+          bottom-bands.at(i) = calc.max(bottom-bands.at(i), margins.bottom)
+        }
+      }
+    }
+  }
   let rows = ()
   let index = 0
   for r in range(0, nrows) {
     let row-cells = ()
-    let shared-insets = word-row-insets and not merges.any(m => m.at(2) > 1 and m.at(0) <= r and r < m.at(0) + m.at(2))
-    let row-top = 0pt
-    let row-bottom = 0pt
-    if shared-insets {
-      for c in range(0, ncols) {
-        let key = str(r) + ":" + str(c)
-        if not key in covered {
-          let margins = cell-insets-at(key)
-          row-top = calc.max(row-top, margins.top)
-          row-bottom = calc.max(row-bottom, margins.bottom)
-        }
-      }
-    }
     for c in range(0, ncols) {
       let key = str(r) + ":" + str(c)
       if key in covered { continue }
@@ -484,7 +497,7 @@
       }
       cell-stroke = border-map.at(key, default: cell-stroke)
       let cell-align = docx-align(align-map.at(key, default: align))
-      let cell-inset = if shared-insets {
+      let cell-inset = if word-row-insets {
         let resolved = cell-insets-at(key)
         // Word sizes from the inside border; Typst's grid uses border centers.
         let half-width = edge => {
@@ -493,7 +506,9 @@
           if type(boundary) == type(0.5pt + black) { (if boundary.thickness == auto { 0.5pt } else { boundary.thickness }) / 2 }
           else if type(boundary) == length { boundary / 2 } else { 0pt }
         }
-        resolved + (top: row-top + half-width("top"), bottom: row-bottom + half-width("bottom"))
+        let last = calc.min(nrows, r + span.at(0)) - 1
+        resolved + (top: top-bands.at(r) + half-width("top"),
+                    bottom: bottom-bands.at(last) + half-width("bottom"))
       } else { inset-map.at(key, default: inset) }
       let cell-fill = if fill == none { none } else if type(fill) == color { fill } else { rgb(fill) }
       if span.at(0) > 1 or span.at(1) > 1 {

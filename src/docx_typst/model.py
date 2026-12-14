@@ -270,6 +270,9 @@ class TableCell:
     width_pt: float | None = None
     row: int = 0
     col: int = 0
+    # Physical continuation cells of a vertical merge may have different
+    # overrides from the anchor. An empty mapping at a row means inheritance.
+    continuation_insets: dict[int, dict[str, float]] = field(default_factory=dict)
 
 
 @dataclass

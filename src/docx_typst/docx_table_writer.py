@@ -182,7 +182,7 @@ class TableWriterMixin:
                     marker = target.add_paragraph().paragraph_format
                     marker.space_before = marker.space_after = Pt(0)
                     marker.line_spacing = Pt(1)
-                if cell.insets:
+                if cell.insets or cell.continuation_insets:
                     self._set_cell_insets(table, target, cell, block.cell_margins_pt)
                 elif compensate_scalar:
                     from .text_bounds import native_cell_padding
@@ -202,20 +202,25 @@ class TableWriterMixin:
     def _set_cell_insets(table: Any, target: Any, cell: Any, default: float | None) -> None:
         # Keep four logical margins separate from Word paragraph line metrics.
         values = dict(cell.insets)
-        if default is not None:
+        if default is not None and values:
             values = {edge: values.get(edge, default) for edge in ("top", "left", "bottom", "right")}
-        # A vertical merge is represented by a real cell on every spanned row.
-        # Set the margins on those continuation cells too, not just the anchor.
-        targets = [target._tc]
+        # Imported Word cells retain their own overrides (including an
+        # inherited continuation, represented by an explicit empty map).
+        # Keep the legacy copy-to-continuations rule for authored Typst tables.
+        targets = [(target._tc, values)]
         for row_index in range(cell.row + 1, min(cell.row + cell.rowspan, len(table.rows))):
             col = 0
             for tc in table.rows[row_index]._tr.tc_lst:
                 if col == cell.col:
-                    targets.append(tc)
+                    targets.append((tc, cell.continuation_insets.get(row_index, values)))
                     break
                 col += tc.grid_span
-        for tc in targets:
+        for tc, values in targets:
             props = tc.get_or_add_tcPr()
+            for older in props.findall(qn("w:tcMar")):
+                props.remove(older)
+            if not values:
+                continue
             margins = OxmlElement("w:tcMar")
             for edge in ("top", "left", "bottom", "right"):
                 if edge not in values:
