@@ -171,6 +171,9 @@ class TypstParser(BlockBuilderMixin):
         metadata.author = _string(args.get("author"))
         metadata.subject = _string(args.get("subject"))
         metadata.keywords = _string(args.get("keywords"))
+        compatibility = args.get("word-compatibility-mode")
+        if compatibility in (14, 15) and type(compatibility) is int:
+            self.document.word_compatibility_mode = compatibility
         page = args.get("page")
         if isinstance(page, dict):
             self.document.page = page_setup_from_dict(page)

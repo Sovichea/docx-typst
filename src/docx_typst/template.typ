@@ -128,6 +128,7 @@
   footer-distance: none,
   text-defaults: (:),
   paragraph-defaults: (:),
+  word-compatibility-mode: none,
   body,
 ) = {
   let metadata = (:)
@@ -450,6 +451,9 @@
   keep-together: false,
   style: none,
   align: "left",
+  word-indent: none,
+  word-style-indent: 0pt,
+  word-anchor: none,
   stroke: 0.5pt + luma(180),
   inset: 5pt,
   cells: (),
@@ -587,7 +591,14 @@
     (table.header(repeat: true, ..header),) + body
   } else { body }
   let result = table(columns: cols, stroke: stroke, inset: inset, ..all)
-  if keep-together { block(breakable: false, result) } else { result }
+  let placed = if word-anchor == none { result } else {
+    let inset-left = if word-anchor == "text" { cell-insets-at("0:0").left } else { 0pt }
+    let indent = if word-indent == none { word-style-indent } else { word-indent }
+    let dx = if align == "center" { 0pt } else if align == "right" { inset-left } else { indent - inset-left }
+    // Offset the frame, not the inner table width or its cell margins.
+    pad(left: dx, right: -dx, std.align(docx-align(align), result))
+  }
+  if keep-together { block(breakable: false, placed) } else { placed }
 }
 
 #let docx-page-number() = context counter(page).display()

@@ -45,7 +45,12 @@ def _model_state(model, output: Path):
             for k, v in value.items():
                 if k in {"source_part", "original_name", "derived_path", "original_path", "path",
                          "word_line_metrics", "word_exact_baseline", "word_at_least_edges", "word_multiple_edges",
-                         "word_row_insets", "explicit_spaces", "typst_space_font"}:
+                         "word_row_insets", "word_table_placement", "word_table_anchor", "word_table_indent",
+                         "explicit_spaces", "typst_space_font"}:
+                    continue
+                if k == "word_table_style_indent" and v is None:
+                    continue
+                if k == "word_compatibility_mode" and v in {None, 14}:
                     continue
                 if k == "continuation_insets" and all(
                     insets == value.get("insets", {}) for insets in v.values()

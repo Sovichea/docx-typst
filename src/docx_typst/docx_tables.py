@@ -7,7 +7,7 @@ from typing import Any
 from docx.enum.style import WD_STYLE_TYPE
 
 from .model import Block, TableBlock, TableCell
-from .ooxml import attr, first, on_off, twips, xpath
+from .ooxml import attr, first, local_name, on_off, twips, xpath
 
 
 class TableMixin:
@@ -155,6 +155,24 @@ class TableMixin:
                 fallback="default Typst table stroke",
                 reason="complex or missing border definitions were not resolved",
             )
+        align_prop = next((el for prop in reversed(props) if (el := first(prop, "./w:jc")) is not None), None)
+        align = attr(align_prop, "w:val")
+        indent_prop = next((el for prop in reversed(props) if (el := first(prop, "./w:tblInd")) is not None), None)
+        indent = twips(attr(indent_prop, "w:w"))
+        direct_indent = first(tbl_pr, "./w:tblInd")
+        compat = self.model.word_compatibility_mode
+        # Restrict page-relative positioning to the verified in-flow, LTR
+        # subset. Nested, floated, spaced and RTL tables need separate rules.
+        positioned = (
+            compat in {14, 15}
+            and getattr(self, "word_table_preview", True)
+            and local_name(table.getparent()) in {"body", "hdr", "ftr"}
+            and not rtl and align in {None, "left", "center", "right"}
+            and all(width is not None and width > 0 for width in columns)
+            and (indent_prop is None or (attr(indent_prop, "w:type") == "dxa" and indent is not None))
+            and not any(first(prop, "./w:tblpPr") is not None or first(prop, "./w:tblCellSpacing") is not None
+                        for prop in props)
+        )
         self.counts["tables"] += 1
         self.counts["table_rows"] += len(row_cells)
         return TableBlock(
@@ -162,7 +180,11 @@ class TableMixin:
             columns=columns,
             header_rows=min(header_rows, len(row_cells)),
             style=style_name,
-            align=attr(first(tbl_pr, "./w:jc"), "w:val"),
+            align=align,
+            word_table_placement=positioned,
+            word_table_indent=indent if positioned and direct_indent is not None else None,
+            word_table_style_indent=indent if positioned and direct_indent is None and indent else None,
+            word_table_anchor=("text" if compat == 14 else "border") if positioned else None,
             stroke=stroke,
             borders=border_map if len(set(border_map.values())) > 1 else {},
             keep_together=bool(keep_rows) and all(keep_rows),

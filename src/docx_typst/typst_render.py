@@ -515,6 +515,13 @@ def render_table(table: TableBlock) -> str:
         lines.append(f"  style: {typst_string(table.style)},")
     if table.align:
         lines.append(f"  align: {typst_string(table.align)},")
+    if table.word_table_placement:
+        indent = table.word_table_indent
+        lines.append(f"  word-indent: {'none' if indent is None else format_length(indent)},")
+        if table.word_table_style_indent is not None:
+            lines.append(f"  word-style-indent: {format_length(table.word_table_style_indent)},")
+        if table.word_table_anchor:
+            lines.append(f"  word-anchor: {typst_string(table.word_table_anchor)},")
     if table.stroke:
         lines.append(f"  stroke: {table.stroke},")
     if table.borders:
@@ -631,6 +638,8 @@ def render_document(document: Document, *, explicit_defaults: bool = True) -> st
     lines.extend(meta)
     lines.append(f"  page: {page_dict(document.page)},")
     if explicit_defaults:
+        if document.word_compatibility_mode is not None:
+            lines.append(f"  word-compatibility-mode: {document.word_compatibility_mode},")
         normal = document.styles.get("Normal")
         family = normal.font if normal and normal.font else document.default_font
         size = normal.size if normal and normal.size is not None else document.default_size

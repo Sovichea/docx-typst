@@ -74,6 +74,11 @@ class BaseDocxReader:
         self.docx = load_docx(self.source)
         self.native_sources: dict[str, Any] = {}
         self.model = Document(source=self.source.name)
+        compat = first(self.docx.settings.element,
+                       "./w:compat/w:compatSetting[@w:name='compatibilityMode']")
+        version = attr(compat, "w:val")
+        if version in {"14", "15"}:
+            self.model.word_compatibility_mode = int(version)
         self.theme = parse_theme(self._theme_root())
         self.styles = StyleResolver(self.docx.styles.element, self.theme)
         self.numbering = NumberingResolver(self._numbering_root())

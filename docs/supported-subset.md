@@ -345,3 +345,14 @@ space runs and spaces at run boundaries use the active font's measured space
 width instead of a fixed 3 pt. A single interior space can still wrap normally.
 The original Word space count and fonts are retained on export. Do not assume
 these particular fallback faces apply to every machine or document.
+
+### Word table frame alignment
+
+For ordinary in-flow, left-to-right tables with explicit grid widths, the
+structured source records the original `word-indent` and distinguishes a
+missing indent from zero. Mode 14 aligns a left table by the first cell's
+text edge; mode 15 positions its frame. Centered and right-aligned tables
+ignore the authored indent in the preview but retain it in DOCX. Translation
+does not change the grid or cell margins. The original Word compatibility mode
+is restored on export. The calibrated preview does not cover floating, nested,
+cell-spaced, or RTL tables, or other compatibility modes.

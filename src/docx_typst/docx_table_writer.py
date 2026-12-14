@@ -10,6 +10,7 @@ from docx.oxml.ns import qn
 from docx.shared import Pt
 
 from .model import Block, Paragraph, TableBlock
+from .ooxml import twips
 from .typst_syntax import UnitValue, color_to_rgb, parse_value, split_top_level
 
 
@@ -69,13 +70,34 @@ class TableWriterMixin:
                 )
         if block.align:
             table.alignment = TABLE_ALIGN_MAP.get(block.align)
-        if block.align in {None, "left"}:
-            # Word aligns left tables by their first cell's text edge. Typst
-            # aligns the table frame; compensate for Word's cell inset.
+        indent_value = block.word_table_indent
+        if not block.word_table_placement and block.align in {None, "left"}:
+            # A native Typst table uses the frame edge. Older Word export
+            # layouts need an inset correction to reproduce that edge.
+            if self.model.word_compatibility_mode != 15:
+                indent_value = block.rows[0][0].insets.get("left", defaults.get("left", 5.4))
+        if block.word_table_placement and indent_value is None:
+            # A selected template can still provide the original table style.
+            # Write a direct override only if the destination cascade differs.
+            style = table.style
+            target_indent = 0.0
+            seen_styles = set()
+            while style is not None and style.style_id not in seen_styles:
+                seen_styles.add(style.style_id)
+                properties = style.element.find(qn("w:tblPr"))
+                setting = properties.find(qn("w:tblInd")) if properties is not None else None
+                if setting is not None:
+                    if setting.get(qn("w:type")) == "dxa":
+                        target_indent = twips(setting.get(qn("w:w")), 0.0)
+                    break
+                style = style.base_style
+            desired = block.word_table_style_indent or 0.0
+            if target_indent != desired:
+                indent_value = desired
+        if indent_value is not None:
             indent = OxmlElement("w:tblInd")
             indent.set(qn("w:type"), "dxa")
-            left_inset = block.rows[0][0].insets.get("left", defaults.get("left", 5.4))
-            indent.set(qn("w:w"), str(round(left_inset * 20)))
+            indent.set(qn("w:w"), str(round(indent_value * 20)))
             table._tbl.tblPr.insert_element_before(indent, "w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook")
         if block.stroke is not None:
             self._table_borders(table, block.stroke, block.borders)

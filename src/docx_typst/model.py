@@ -296,6 +296,10 @@ class TableBlock:
     space_after: float | None = None
     native_text_bounds: bool = False
     word_row_insets: bool = False
+    word_table_placement: bool = False
+    word_table_indent: float | None = None
+    word_table_style_indent: float | None = None
+    word_table_anchor: str | None = None
     borders: dict[str, str] = field(default_factory=dict)
     column_weights: list[float] = field(default_factory=list)
 
@@ -475,6 +479,7 @@ class Document:
     diagnostics: list[Diagnostic] = field(default_factory=list)
     source: str | None = None
     section_count: int = 1
+    word_compatibility_mode: int | None = None
     default_font: str = "Calibri"
     default_size: float = 11.0
     default_language: str | None = None

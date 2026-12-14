@@ -105,6 +105,20 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         normal = self.model.styles.get("Normal")
         hyphenate = self.model.hyphenate if self.model.hyphenate is not None else bool(normal and normal.justify)
         settings = self.doc.settings.element
+        mode = self.model.word_compatibility_mode
+        if mode in {14, 15}:
+            compat = settings.find(qn("w:compat"))
+            if compat is None:
+                compat = OxmlElement("w:compat")
+                settings.insert_element_before(compat, "w:docVars", "w:rsids", "m:mathPr")
+            existing = [node for node in compat.findall(qn("w:compatSetting"))
+                        if node.get(qn("w:name")) == "compatibilityMode"]
+            config = existing[0] if existing else OxmlElement("w:compatSetting")
+            if not existing:
+                config.set(qn("w:name"), "compatibilityMode")
+                config.set(qn("w:uri"), "http://schemas.microsoft.com/office/word")
+                compat.append(config)
+            config.set(qn("w:val"), str(mode))
         hyphenation = settings.find(qn("w:autoHyphenation"))
         if hyphenation is None:
             hyphenation = OxmlElement("w:autoHyphenation")

@@ -377,3 +377,77 @@ def test_word_specific_space_does_not_change_typst_spacing(tmp_path: Path) -> No
     after = next(p for p in Document(tmp_path / "out.docx").paragraphs if p.text == "After")
     assert after.paragraph_format.space_before.pt == 6
     assert '#docx-space(24pt, word: 6pt)' in source.read_text(encoding="utf-8")
+
+def test_word_table_placement_roundtrip_keeps_mode_indent_and_padding(tmp_path: Path):
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.oxml import OxmlElement
+
+    word = Document()
+    settings = word.settings.element
+    mode = settings.xpath(".//w:compatSetting[@w:name='compatibilityMode']")[0]
+    mode.set(qn("w:val"), "15")
+    for where, amount in [(None, None), (WD_TABLE_ALIGNMENT.LEFT, -140),
+                          (WD_TABLE_ALIGNMENT.CENTER, 220), (WD_TABLE_ALIGNMENT.RIGHT, 0)]:
+        table = word.add_table(rows=1, cols=1)
+        table.style = "Table Grid"
+        table.alignment = where
+        props = table._tbl.tblPr
+        if amount is not None:
+            indent = OxmlElement("w:tblInd")
+            indent.set(qn("w:type"), "dxa")
+            indent.set(qn("w:w"), str(amount))
+            props.append(indent)
+        margins = OxmlElement("w:tcMar")
+        left = OxmlElement("w:left")
+        left.set(qn("w:type"), "dxa")
+        left.set(qn("w:w"), "263")
+        margins.append(left)
+        table.cell(0, 0)._tc.get_or_add_tcPr().append(margins)
+        table.cell(0, 0).text = "sample"
+        word.add_paragraph("separator")
+    original = tmp_path / "source.docx"
+    word.save(original)
+    out = tmp_path / "project"
+    docx_to_typst(original, out, strict=True)
+    entry = out / "main.typ"
+    text = entry.read_text(encoding="utf8")
+    assert "word-compatibility-mode: 15" in text
+    assert text.count('word-anchor: "border"') == 4
+    for indent in ("none", "-7pt", "11pt", "0pt"):
+        assert f"word-indent: {indent}," in text
+    result = tmp_path / "result.docx"
+    typst_to_docx(entry, result, strict=True)
+    reopened = Document(result)
+    assert reopened.settings.element.xpath(".//w:compatSetting[@w:name='compatibilityMode']")[0].get(qn("w:val")) == "15"
+    for table, expected in zip(reopened.tables, [None, "-140", "220", "0"], strict=True):
+        node = table._tbl.tblPr.find(qn("w:tblInd"))
+        assert (node.get(qn("w:w")) if node is not None else None) == expected
+        assert table.cell(0, 0)._tc.tcPr.find(qn("w:tcMar")).find(qn("w:left")).get(qn("w:w")) == "263"
+
+
+def test_word_table_frame_moves_without_changing_cell_inset(tmp_path: Path):
+    import json
+    import typst
+
+    entry = project(tmp_path, """
+#let demo(id, alignment, anchor, indent) = docx-table(
+   columns: 1, widths: (120pt,), cells: ([#metadata(id)#label(id)Body],),
+   align: alignment, word-anchor: anchor, word-indent: indent,
+   inset: (left: 8pt, right: 5pt),
+)
+#demo("legacy", "left", "text", 0pt)
+#demo("modern", "left", "border", 0pt)
+#demo("negative", "left", "text", -9pt)
+#demo("middle", "center", "text", 20pt)
+#demo("right", "right", "border", 20pt)
+#context metadata((legacy: locate(<legacy>).position().x / 1pt,
+                   modern: locate(<modern>).position().x / 1pt,
+                   negative: locate(<negative>).position().x / 1pt,
+                   middle: locate(<middle>).position().x / 1pt,
+                   right: locate(<right>).position().x / 1pt))
+""")
+    actual = json.loads(typst.query(str(entry), "metadata", field="value"))[-1]
+    assert abs(actual["legacy"] - 65) < 0.01
+    assert abs(actual["modern"] - 73) < 0.01
+    assert abs(actual["negative"] - 56) < 0.01
+    assert actual["middle"] > actual["modern"] and actual["right"] > actual["middle"]
