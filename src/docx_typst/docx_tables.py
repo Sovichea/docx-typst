@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from docx.enum.style import WD_STYLE_TYPE
+
 from .model import Block, TableBlock, TableCell
 from .ooxml import attr, first, on_off, twips, xpath
 
@@ -13,6 +15,37 @@ class TableMixin:
         tbl_pr = first(table, "./w:tblPr")
         style_id = attr(first(tbl_pr, "./w:tblStyle"), "w:val")
         style_name = self.styles.style_name(style_id)
+        style = self.docx.styles.get_by_id(style_id, WD_STYLE_TYPE.TABLE)
+        ancestry = []
+        seen = set()
+        while style is not None and style.style_id not in seen:
+            ancestry.append(style.element)
+            seen.add(style.style_id)
+            style = style.base_style
+        props = [first(element, "./w:tblPr") for element in reversed(ancestry)] + [tbl_pr]
+        rtl = False
+        for prop in props:
+            enabled = on_off(prop, "w:bidiVisual")
+            if enabled is not None:
+                rtl = enabled
+        # ISO/IEC 29500 defaults apply only when no edge exists in the source
+        # hierarchy; Word's Normal Table commonly declares 108 twips instead.
+        table_insets = {"top": 0.0, "bottom": 0.0, "left": 5.75, "right": 5.75}
+        conditional_margin = False
+        for element in reversed(ancestry):
+            table_insets.update(_table_margin_map(first(element, "./w:tblPr/w:tblCellMar"), rtl=rtl))
+            for rule in xpath(element, "./w:tblStylePr"):
+                inherited = {**_table_margin_map(first(rule, "./w:tblPr/w:tblCellMar"), rtl=rtl),
+                             **_table_margin_map(first(rule, "./w:tcPr/w:tcMar"), rtl=rtl)}
+                if attr(rule, "w:type") == "wholeTable":
+                    table_insets.update(inherited)
+                elif inherited:
+                    conditional_margin = True
+        table_insets.update(_table_margin_map(first(tbl_pr, "./w:tblCellMar"), rtl=rtl))
+        if conditional_margin:
+            self.warn("conditional_table_padding", "approximated", f"table:{self.counts['tables']}",
+                      source_type="table style", fallback="whole-table and direct row/cell margins",
+                      reason="conditional band/header/corner style margins are not resolved")
         tbl_grid = first(table, "./w:tblGrid")
         columns: list[float | None] = []
         if tbl_grid is not None:
@@ -29,6 +62,7 @@ class TableMixin:
             if on_off(tr_pr, "w:tblHeader"):
                 header_rows += 1
             keep_rows.append(bool(on_off(tr_pr, "w:cantSplit")))
+            row_insets = _table_margin_map(first(tr, "./w:tblPrEx/w:tblCellMar"), rtl=rtl)
             cells: list[TableCell] = []
             col_index = 0
             for tc in xpath(tr, "./w:tc"):
@@ -37,7 +71,7 @@ class TableMixin:
                 tc_pr = first(tc, "./w:tcPr")
                 span = int(attr(first(tc_pr, "./w:gridSpan"), "w:val", "1") or 1)
                 vmerge_node = first(tc_pr, "./w:vMerge")
-                vmerge = attr(vmerge_node, "w:val") if vmerge_node is not None else None
+                vmerge = attr(vmerge_node, "w:val", "continue") if vmerge_node is not None else None
                 if vmerge == "continue":
                     top = None
                     for probe in range(row_index - 1, -1, -1):
@@ -62,9 +96,7 @@ class TableMixin:
                     fill=fill,
                     borders=_table_border_map(tc_pr, "tcBorders"),
                     no_wrap=first(tc_pr, "./w:noWrap") is not None,
-                    insets={edge: twips(attr(node, "w:w")) or 0
-                            for edge in ("top", "bottom", "left", "right")
-                            if (node := first(tc_pr, f"./w:tcMar/w:{edge}")) is not None},
+                    insets={**row_insets, **_table_margin_map(first(tc_pr, "./w:tcMar"), rtl=rtl)},
                     valign=valign,
                     width_pt=width,
                     row=row_index,
@@ -112,8 +144,22 @@ class TableMixin:
             stroke=stroke,
             borders=border_map if len(set(border_map.values())) > 1 else {},
             keep_together=bool(keep_rows) and all(keep_rows),
-            cell_margins_pt=twips(attr(first(tbl_pr, "./w:tblCellMar/w:left"), "w:w")),
+            cell_default_insets=table_insets,
         )
+
+
+def _table_margin_map(node: Any, *, rtl: bool) -> dict[str, float]:
+    values = {}
+    # Read both legacy physical and newer logical horizontal names. Prefer an
+    # explicit logical edge on documents that redundantly declare both.
+    for key, edge in (("top", "top"), ("bottom", "bottom"), ("left", "left"), ("right", "right"),
+                      ("start", "right" if rtl else "left"), ("end", "left" if rtl else "right")):
+        item = first(node, f"./w:{key}")
+        if item is not None and attr(item, "w:type", "dxa") == "dxa":
+            number = twips(attr(item, "w:w"))
+            if number is not None:
+                values[edge] = number
+    return values
 
 
 def _cell_fill(tc_pr: Any, theme: Any) -> str | None:

@@ -46,7 +46,7 @@ def convert(
     document = reader.read()
     from .roundtrip_source import restored_entry
     original = restored_entry(reader, document) if restore_source and extract_media and keep_empty and template is None else None
-    main_text = render_document(document)
+    main_text = render_document(document, explicit_defaults=template is None)
     imports = reader.native_sources.get("imports", "")
     if imports:
         main_text = main_text.replace('#import "template.typ": *',
@@ -74,6 +74,9 @@ def convert(
         "generator": f"docx-typst {__version__}",
         "default_font": document.default_font,
         "default_size_pt": document.default_size,
+        "default_language": document.default_language,
+        "default_region": document.default_region,
+        "automatic_hyphenation": document.hyphenate,
         "page": document.page.as_dict(),
         "sections": document.section_count,
         "assets": [

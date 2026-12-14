@@ -37,12 +37,16 @@ class TableWriterMixin:
         nrows = len(block.rows)
         table = self._add_table(container, nrows, ncols)
         self._table_gap(container, table, block.space_before)
-        if block.cell_margins_pt is not None:
+        defaults = block.cell_default_insets or (
+            dict.fromkeys(("top", "left", "bottom", "right"), block.cell_margins_pt)
+            if block.cell_margins_pt is not None else {}
+        )
+        if defaults:
             tbl_pr = table._tbl.tblPr
             margins = OxmlElement("w:tblCellMar")
             for edge in ("top", "left", "bottom", "right"):
                 node = OxmlElement("w:" + edge)
-                node.set(qn("w:w"), str(round(block.cell_margins_pt * 20)))
+                node.set(qn("w:w"), str(round(defaults[edge] * 20)))
                 node.set(qn("w:type"), "dxa")
                 margins.append(node)
             look = tbl_pr.find(qn("w:tblLook"))
@@ -70,7 +74,7 @@ class TableWriterMixin:
             # aligns the table frame; compensate for Word's cell inset.
             indent = OxmlElement("w:tblInd")
             indent.set(qn("w:type"), "dxa")
-            left_inset = block.rows[0][0].insets.get("left", block.cell_margins_pt if block.cell_margins_pt is not None else 5.4)
+            left_inset = block.rows[0][0].insets.get("left", defaults.get("left", 5.4))
             indent.set(qn("w:w"), str(round(left_inset * 20)))
             table._tbl.tblPr.insert_element_before(indent, "w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook")
         if block.stroke is not None:
@@ -156,8 +160,7 @@ class TableWriterMixin:
                     )
                 self._clear_cell(target)
                 previous_inset = getattr(self, "_cell_inset", 0.0)
-                default_inset = block.cell_margins_pt if block.cell_margins_pt is not None else 5.4
-                self._cell_inset = sum(cell.insets.get(edge, default_inset) for edge in ("left", "right")) / 2
+                self._cell_inset = sum(cell.insets.get(edge, defaults.get(edge, 5.4)) for edge in ("left", "right")) / 2
                 self._pending_space = self._pending_block_space = 0.0
                 self._blocks(target, cell.blocks)
                 if cell.blocks and isinstance(cell.blocks[-1], Paragraph) and cell.blocks[-1].native_flow:

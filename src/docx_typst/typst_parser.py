@@ -186,6 +186,19 @@ class TypstParser(BlockBuilderMixin):
                     attr_name,
                     length_to_pt(value, getattr(self.document.page, attr_name)),
                 )
+        text_defaults = args.get("text-defaults")
+        if isinstance(text_defaults, dict):
+            if not self.document.styles.get("Normal"):
+                if isinstance(text_defaults.get("font"), str):
+                    self.document.default_font = text_defaults["font"]
+                if "size" in text_defaults:
+                    self.document.default_size = length_to_pt(text_defaults["size"], self.document.default_size)
+            if isinstance(text_defaults.get("hyphenate"), bool):
+                self.document.hyphenate = text_defaults["hyphenate"]
+            if isinstance(text_defaults.get("lang"), str):
+                self.document.default_language = text_defaults["lang"]
+            if isinstance(text_defaults.get("region"), str):
+                self.document.default_region = text_defaults["region"]
         header = args.get("header")
         footer = args.get("footer")
         if isinstance(header, Content):

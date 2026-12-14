@@ -28,6 +28,7 @@ from .ooxml import (
     first,
     half_points,
     local_name,
+    on_off,
     page_setup,
     parse_theme,
     section_break_before,
@@ -158,6 +159,7 @@ class BaseDocxReader:
         return self.model
 
     def _read_defaults(self) -> None:
+        self.model.hyphenate = bool(on_off(self.docx.settings.element, "w:autoHyphenation"))
         rpr = self.styles.default_rpr
         if rpr is not None:
             fonts = first(rpr, "./w:rFonts")
@@ -172,6 +174,11 @@ class BaseDocxReader:
             size = half_points(attr(first(rpr, "./w:sz"), "w:val"))
             if size:
                 self._default_size = size
+            language = attr(first(rpr, "./w:lang"), "w:val") or ""
+            parts = re.fullmatch(r"([A-Za-z]{2,3})(?:-[A-Za-z]{4})?(?:-([A-Za-z]{2}))?", language)
+            if parts:
+                self.model.default_language = parts[1].lower()
+                self.model.default_region = parts[2].upper() if parts[2] else None
 
     def _metadata(self) -> Any:
         props = self.docx.core_properties

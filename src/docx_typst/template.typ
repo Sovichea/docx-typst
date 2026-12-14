@@ -51,6 +51,8 @@
   footer: none,
   header-distance: none,
   footer-distance: none,
+  text-defaults: (:),
+  paragraph-defaults: (:),
   body,
 ) = {
   let metadata = (:)
@@ -69,11 +71,13 @@
   set std.page(..page-settings)
   // Stable compatibility baseline. Resolved Word styles still override it
   // inside docx-para/docx-heading; don't inherit caller or compiler defaults.
-  set text(font: "Calibri", size: 11pt, fill: black, weight: "regular", style: "normal",
+  let text-baseline = (font: "Calibri", size: 11pt, fill: black, weight: "regular", style: "normal",
     fallback: true, tracking: 0pt, kerning: true, hyphenate: auto,
     top-edge: "cap-height", bottom-edge: "baseline")
-  set par(leading: 7pt, spacing: 1.2em, justify: false, linebreaks: auto,
+  let paragraph-baseline = (leading: 7pt, spacing: 1.2em, justify: false, linebreaks: auto,
     first-line-indent: 0pt, hanging-indent: 0pt)
+  set text(..(text-baseline + text-defaults))
+  set par(..(paragraph-baseline + paragraph-defaults))
   show heading: set block(above: 0pt, below: 0pt)
   body
 }
@@ -120,7 +124,9 @@
   let unbreakable = if keep-lines != auto { keep-lines } else { spec.at("keep-lines", default: false) }
   if break-before { pagebreak(weak: true) }
   set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking)
-  set par(justify: justify, leading: leading, first-line-indent: calc.max(0pt, first-value))
+  let hanging = calc.max(0pt, -first-value)
+  set par(justify: justify, leading: leading,
+    first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
   let content = body
   if content == [] { content = text("\u{200B}") }
   if spec.at("underline", default: false) { content = underline(content) }
@@ -136,7 +142,7 @@
     breakable: not unbreakable,
     width: 100%,
   )[
-    #pad(left: left-value, right: right-value)[
+    #pad(left: left-value - hanging, right: right-value)[
       #std.align(docx-align(align-name))[#content]
     ]
   ]
@@ -183,14 +189,18 @@
   if bookmarks.len() > 0 {
     for name in bookmarks { docx-anchor(name) }
   }
+  let first-value = if first-line-indent != auto { first-line-indent } else { spec.at("first-line-indent", default: 0pt) }
+  let hanging = calc.max(0pt, -first-value)
+  let sticky = if keep-with-next != auto { keep-with-next } else { spec.at("keep-with-next", default: true) }
+  let unbreakable = if keep-lines != auto { keep-lines } else { spec.at("keep-lines", default: false) }
   let heading-body = heading(level: level, outlined: true, bookmarked: true, {
     set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking)
-    set par(leading: leading)
+    set par(leading: leading, first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
     body
   })
   if before-value > 0pt { v(before-value, weak: true) }
-  block(sticky: true)[
-    #pad(left: left-value, right: right-value)[
+  block(sticky: sticky, breakable: not unbreakable)[
+    #pad(left: left-value - hanging, right: right-value)[
       #std.align(docx-align(align-name))[#heading-body]
     ]
   ]
@@ -252,8 +262,8 @@
   if after-value > 0pt { v(after-value) }
 }
 
-#let docx-inline-image(path, width: auto, height: auto, alt: none) = {
-  image(path, width: width, height: height, alt: alt)
+#let docx-inline-image(path, width: auto, height: auto, alt: none, fit: "cover") = {
+  box(image(path, width: width, height: height, alt: alt, fit: fit))
 }
 
 #let docx-image(
@@ -263,12 +273,24 @@
   alt: none,
   align: center,
   caption: none,
+  fit: "cover",
+  before: auto,
+  after: auto,
+  left-indent: 0pt,
+  right-indent: 0pt,
+  first-line-indent: 0pt,
 ) = {
-  let picture = image(path, width: width, height: height, alt: alt)
-  if caption != none {
-    std.align(docx-align(align))[#figure(picture, caption: caption)]
+  let picture = image(path, width: width, height: height, alt: alt, fit: fit)
+  let artwork = if caption != none { figure(picture, caption: caption) } else { picture }
+  let placement = std.align(docx-align(align), artwork)
+  if before == auto and after == auto and left-indent == 0pt and right-indent == 0pt and first-line-indent == 0pt {
+    placement
   } else {
-    std.align(docx-align(align))[#picture]
+    let gaps = (:)
+    if before != auto { gaps.insert("above", before) }
+    if after != auto { gaps.insert("below", after) }
+    block(width: 100%, ..gaps,
+      pad(left: left-indent + first-line-indent, right: right-indent, placement))
   }
 }
 

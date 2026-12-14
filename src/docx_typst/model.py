@@ -276,6 +276,7 @@ class TableBlock:
     autofit: bool = True
     keep_together: bool = False
     cell_margins_pt: float | None = None
+    cell_default_insets: dict[str, float] = field(default_factory=dict)
     space_before: float | None = None
     space_after: float | None = None
     native_text_bounds: bool = False
@@ -290,6 +291,9 @@ class ImageBlock:
     align: str = "center"
     space_before: float | None = None
     space_after: float | None = None
+    left_indent: float | None = None
+    right_indent: float | None = None
+    first_line_indent: float | None = None
 
     @property
     def path(self) -> str:
@@ -457,6 +461,8 @@ class Document:
     section_count: int = 1
     default_font: str = "Calibri"
     default_size: float = 11.0
+    default_language: str | None = None
+    default_region: str | None = None
 
     def warn(
         self,

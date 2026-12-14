@@ -11,6 +11,11 @@ def _margins(tc):
             for child in tc.find("./" + qn("w:tcPr") + "/" + qn("w:tcMar"))}
 
 
+def _table_defaults(table):
+    return {child.tag.rsplit("}", 1)[-1]: int(child.get(qn("w:w"))) / 20
+            for child in table._tbl.xpath("./w:tblPr/w:tblCellMar/*")}
+
+
 def _export(tmp_path: Path, source: str):
     entry = tmp_path / "table.typ"
     entry.write_text(source)
@@ -29,7 +34,7 @@ def test_four_edges_survive_inheritance_header_merge_and_paragraph_spacing(tmp_p
     )""")
     assert table.rows[0]._tr.xpath("./w:trPr/w:tblHeader")
     assert _margins(table.cell(0, 0)._tc) == dict(top=0, bottom=9, left=6, right=14)
-    assert _margins(table.cell(0, 1)._tc) == dict(top=8, bottom=9, left=6, right=6)
+    assert _table_defaults(table) == dict(top=8, bottom=9, left=6, right=6)
     assert table.cell(0, 0).paragraphs[0].paragraph_format.line_spacing.pt == 20
     assert _margins(table.cell(1, 0)._tc) == dict(top=4, bottom=4, left=13, right=13)
     continuation = table.rows[2]._tr.tc_lst[0]

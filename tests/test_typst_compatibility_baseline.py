@@ -57,3 +57,38 @@ def test_partial_word_style_preserves_independent_spacing_and_indentation(tmp_pa
                      "left-indent: 9pt", "right-indent: 4pt", "first-line-indent: -3pt"):
         assert property in child_line
     assert 'first-line-indent: 0pt)[One#linebreak()Two]' in typst_source
+
+
+def test_reconstruction_serializes_defaults_and_reexports_language(tmp_path: Path) -> None:
+    from docx import Document
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+    from docx_typst import docx_to_typst, typst_to_docx
+
+    d = Document()
+    d.styles["Normal"].font.name = "Calibri"
+    d.styles["Normal"].font.size = Pt(10.5)
+    lang = d.styles.element.find(".//" + qn("w:lang"))
+    lang.set(qn("w:val"), "fr-FR")
+    hyphenate = OxmlElement("w:autoHyphenation")
+    hyphenate.set(qn("w:val"), "0")
+    d.settings.element.append(hyphenate)
+    d.add_paragraph("Un paragraphe de référence.")
+    word = tmp_path / "source.docx"
+    d.save(word)
+
+    project = tmp_path / "project"
+    docx_to_typst(word, project, restore_source=False)
+    main = project / "main.typ"
+    s = main.read_text(encoding="utf-8")
+    assert 'font: "Calibri", size: 10.5pt, fill: black' in s
+    assert 'hyphenate: false, lang: "fr", region: "FR"' in s
+    assert 'top-edge: "cap-height", bottom-edge: "baseline"' in s
+    assert "paragraph-defaults: (" in s and "hanging-indent: 0pt" in s
+    typst.compile(str(main))
+    target = tmp_path / "roundtrip.docx"
+    typst_to_docx(main, target, strict=True)
+    final = Document(target)
+    assert final.styles.element.find(".//" + qn("w:lang")).get(qn("w:val")) == "fr-FR"
+    assert final.settings.element.find(qn("w:autoHyphenation")).get(qn("w:val")) == "0"

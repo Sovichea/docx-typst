@@ -93,9 +93,14 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         self._metadata()
         normal = self.model.styles.get("Normal")
         hyphenate = self.model.hyphenate if self.model.hyphenate is not None else bool(normal and normal.justify)
-        hyphenation = OxmlElement("w:autoHyphenation")
+        settings = self.doc.settings.element
+        hyphenation = settings.find(qn("w:autoHyphenation"))
+        if hyphenation is None:
+            hyphenation = OxmlElement("w:autoHyphenation")
+            settings.insert_element_before(hyphenation, "w:consecutiveHyphenLimit", "w:hyphenationZone",
+                                           "w:doNotHyphenateCaps", "w:defaultTabStop")
         hyphenation.set(qn("w:val"), "1" if hyphenate else "0")
-        self.doc.settings.element.append(hyphenation)
+        self._document_language()
         self._styles()
         first = self.doc.sections[0]
         self._page(first, self.model.page)
@@ -148,6 +153,30 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         properties.keywords = metadata.keywords or ""
         properties.comments = metadata.comments or ""
         properties.category = metadata.category or ""
+
+    def _document_language(self) -> None:
+        language = self.model.default_language
+        if not language:
+            return
+        styles = self.doc.styles.element
+        defaults = styles.find(qn("w:docDefaults"))
+        if defaults is None:
+            defaults = OxmlElement("w:docDefaults")
+            styles.insert(0, defaults)
+        rpr_default = defaults.find(qn("w:rPrDefault"))
+        if rpr_default is None:
+            rpr_default = OxmlElement("w:rPrDefault")
+            defaults.insert(0, rpr_default)
+        rpr = rpr_default.find(qn("w:rPr"))
+        if rpr is None:
+            rpr = OxmlElement("w:rPr")
+            rpr_default.append(rpr)
+        node = rpr.find(qn("w:lang"))
+        if node is None:
+            node = OxmlElement("w:lang")
+            rpr.insert_element_before(node, "w:eastAsianLayout", "w:specVanish", "w:oMath")
+        locale = f"{language}-{self.model.default_region}" if self.model.default_region else language
+        node.set(qn("w:val"), locale)
 
     def _styles(self) -> None:
         for name, spec in self.model.styles.items():

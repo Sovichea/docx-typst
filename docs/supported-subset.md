@@ -243,3 +243,19 @@ after, and the individual indentation fields inherit independently; a direct zer
 does not erase a different inherited field. This does not fully reproduce
 Word's contextual/auto spacing, minimum-versus-exact mixed-script line boxes,
 or all numbering and object-anchor modes. Validate those in a rendered comparison.
+
+### Reconstructed Word layout settings
+
+The generated entrypoint spells out page geometry, header/footer presence and edge
+distances, a text/paragraph compatibility baseline and resolved Word styles. The
+profile includes half-point font sizes, document language and automatic hyphenation,
+explicit line edges, alignment behavior and paragraph spacing. First-line and hanging
+paragraph indents are rendered separately. Unchanged packaged Typst sources are
+restored as authored, not rewritten. Custom templates remain responsible for their base styles.
+
+Table inset dictionaries preserve four separate sides, including explicit zero,
+through whole-table and row/cell overrides. Conditional style margins that cannot
+be resolved are reported. Inline images keep dimensions and their place in a line;
+standalone images use the source paragraph alignment, indents and gaps. Unsupported
+floating anchors are reported and rendered in flow, not guessed. Vertical line-box
+and row-height differences still require Word/Typst render review.

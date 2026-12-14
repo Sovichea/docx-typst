@@ -487,7 +487,6 @@ class BlockBuilderMixin:
                     valign_map[(int(item[0]), int(item[1]))] = item[2]
         header_rows = int(call.arg("header-rows", 0) or 0)
         inset = length_to_pt(inset_value, 5.0) if not isinstance(inset_value, dict) else 0.0
-        default_cell = base_insets if isinstance(inset_value, dict) else {}
         rows_value = call.arg("rows")
         if isinstance(rows_value, int) and rows_value > 0:
             nrows = rows_value
@@ -522,7 +521,7 @@ class BlockBuilderMixin:
                         row=r,
                         col=c,
                         fill=fill_map.get((r, c)),
-                        insets=inset_map.get((r, c), default_cell),
+                        insets=inset_map.get((r, c), {}),
                         borders=border_map.get((r, c), {}),
                         no_wrap=(r, c) in nowrap,
                         valign=valign_map.get((r, c)),
@@ -538,7 +537,8 @@ class BlockBuilderMixin:
             align=string_value(call.arg("align")),
             stroke=stroke_value(call.arg("stroke")) if "stroke" in call.named else '0.5pt + luma(180)',
             keep_together=bool(call.arg("keep-together", False)),
-            cell_margins_pt=inset,
+            cell_margins_pt=inset if not isinstance(inset_value, dict) else None,
+            cell_default_insets=base_insets if isinstance(inset_value, dict) else {},
             column_weights=column_weights,
             native_text_bounds=bool(call.arg("native-text-bounds", True)),
             borders={edge: stroke_value(value) for edge, value in call.arg("borders", {}).items()},

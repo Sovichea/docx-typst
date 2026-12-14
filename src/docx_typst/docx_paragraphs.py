@@ -128,13 +128,22 @@ class ParagraphMixin:
         if len(image_runs) == 1 and len(runs) == 1 and not has_text:
             image = image_runs[0].image
             if image is not None and self.extract_media and image.path:
-                self.counts["images"] += 1
                 inherited = self.styles.style_paragraph_properties(style_id)
                 effective = {**inherited, **ppr}
-                alignment = image.align if image.floating else effective.get("align", "left")
-                return ImageBlock(image=image, align=alignment or "left",
-                                  space_before=effective.get("space_before"),
-                                  space_after=effective.get("space_after"))
+                # Position of an anchor cannot be inferred from the paragraph's
+                # horizontal alignment or indents.
+                if image.floating:
+                    return ImageBlock(image=image, align="left")
+                alignment = effective.get("align", "left")
+                return ImageBlock(
+                    image=image,
+                    align=alignment if alignment in {"left", "center", "right"} else "left",
+                    space_before=effective.get("space_before", 0.0),
+                    space_after=effective.get("space_after", 0.0),
+                    left_indent=effective.get("left_indent", 0.0),
+                    right_indent=effective.get("right_indent", 0.0),
+                    first_line_indent=effective.get("first_line_indent", 0.0),
+                )
         return Paragraph(
             runs=runs,
             style=style_name,
