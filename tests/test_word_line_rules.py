@@ -179,3 +179,69 @@ def test_exact_baseline_hint_includes_inherited_cell_rule(tmp_path: Path):
         assert p.style.paragraph_format.line_spacing.pt == 18
     assert paragraphs[0].text == "First\nSecond"
     assert paragraphs[2].paragraph_format.line_spacing_rule == WD_LINE_SPACING.AT_LEAST
+
+
+def test_at_least_single_line_cell_preserves_vertical_merge_and_word_rule(tmp_path, monkeypatch):
+    from docx.oxml.ns import qn
+    from docx_typst import text_bounds
+
+    monkeypatch.setattr(text_bounds, "word_table_line_metrics", lambda name, *_: {
+        "Calibri": (0.95, 0.27), "Mapped Face": (0.70, 0.55),
+    }.get(name))
+    word = Document()
+    word.styles["Normal"].font.name = "Calibri"
+    style = word.styles.add_style("Cell Minimum", WD_STYLE_TYPE.PARAGRAPH)
+    style.base_style = word.styles["Normal"]
+    style.paragraph_format.line_spacing = Pt(16)
+    style.paragraph_format.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
+    table = word.add_table(rows=2, cols=2)
+    p = table.cell(0, 0).merge(table.cell(1, 0)).paragraphs[0]
+    p.style = style
+    p.add_run("Tall first").add_break()
+    p.add_run("Tall last")
+    peer = table.cell(0, 1).paragraphs[0]
+    peer.style = style
+    peer.add_run("Companion line")
+    other = table.cell(1, 1).paragraphs[0]
+    other.style = style
+    other.add_run("Lower line")
+    for label in ("Unknown font", "Mixed sizes", "Mixed scripts", "Tab", "Multiple", "Exact", "Empty"):
+        p = table.cell(1, 1).add_paragraph(style=style)
+        if label == "Unknown font":
+            p.add_run(label).font.name = "Uninstalled Face"
+        elif label == "Mixed sizes":
+            p.add_run(label)
+            p.add_run(" large").font.size = Pt(14)
+        elif label == "Mixed scripts":
+            p.add_run(label)
+            p.add_run("\u1780").font.name = "Source Face"
+        elif label == "Tab":
+            p.add_run("Tab\tvalue")
+        elif label == "Multiple":
+            p.paragraph_format.line_spacing = 1.15
+            p.add_run(label)
+        elif label == "Exact":
+            p.paragraph_format.line_spacing = Pt(16)
+            p.add_run(label)
+    src = tmp_path / "source.docx"
+    word.save(src)
+    project = tmp_path / "reconstructed"
+    docx_to_typst(src, project, render_fonts={"Source Face": "Mapped Face"})
+    entry = project / "main.typ"
+    code = entry.read_text(encoding="utf8")
+    assert code.count("word-at-least-edges:") == 3
+    same_face = "word-at-least-edges: ((10.450000pt, 2.970000pt),)"
+    assert f"{same_face})[Companion line]" in code
+    assert f"{same_face})[Lower line]" in code
+    assert "merges: ((0, 0, 2, 1),)" in code
+    assert "word-multiple-edges:" not in code
+    output = tmp_path / "roundtrip.docx"
+    typst_to_docx(entry, output, strict=True)
+    actual = Document(output).tables[0]
+    rebuilt = actual.cell(0, 1).paragraphs[0]
+    assert rebuilt.text == "Companion line"
+    assert rebuilt.style.paragraph_format.line_spacing_rule == WD_LINE_SPACING.AT_LEAST
+    assert rebuilt.style.paragraph_format.line_spacing.pt == 16
+    continuation = actual.rows[1]._tr.tc_lst[0]
+    assert continuation.tcPr.find(qn("w:vMerge")) is not None
+    assert actual.cell(0, 0).text == "Tall first\nTall last"

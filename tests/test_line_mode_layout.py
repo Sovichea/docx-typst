@@ -142,3 +142,34 @@ def test_word_block_spacing_does_not_inherit_global_gaps(tmp_path: Path):
     # Query corresponding line anchors, not an inline anchor against
     # the first attachment position of a block.
     assert abs(measures["boundary"] - 43) < 0.05
+
+
+def test_one_at_least_cell_line_contributes_minimum_height_to_merged_row(tmp_path: Path):
+    template = Path(__file__).resolve().parents[1] / "src" / "docx_typst" / "template.typ"
+    (tmp_path / "template.typ").write_bytes(template.read_bytes())
+    source = tmp_path / "main.typ"
+    source.write_text(
+        """#import "template.typ": *
+#let peer(edges, content: [Single line]) = docx-para(
+  line-spacing-rule: "at-least", line-spacing-pt: 20pt,
+  word-at-least-edges: edges, before: 0pt, after: 0pt, content,
+)
+#let grid(edges) = docx-table(
+  columns: (120pt, 120pt), rows: 2, merges: ((0, 0, 2, 1),),
+  inset: 4pt, stroke: none, cells: ([Merged], peer(edges), [Second row]),
+)
+#let edges = ((10.45pt, 2.97pt),)
+#let long = [Several words deliberately too wide]
+#context metadata((
+  single: measure(peer(edges), width: 120pt).height / 1pt,
+  row-delta: (measure(grid(edges)).height - measure(grid(())).height) / 1pt,
+  narrow: measure(peer(edges, content: long), width: 45pt).height / 1pt,
+  fallback: measure(peer((), content: long), width: 45pt).height / 1pt,
+))
+""",
+        encoding="utf8",
+    )
+    actual = json.loads(typst.query(str(source), "metadata", field="value", one=True))
+    assert abs(actual["single"] - 20) < 0.05
+    assert actual["row-delta"] > 4
+    assert actual["narrow"] == actual["fallback"]

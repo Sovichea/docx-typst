@@ -162,8 +162,8 @@ def word_table_line_metrics(family, bold=False, italic=False):
     return next(iter(faces)) if len(faces) == 1 else None
 
 
-def _word_explicit_edges(paragraph, style, *, in_cell=True):
-    """Resolve physical edges for explicitly broken lines with known font faces."""
+def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=False):
+    """Resolve physical edges for lines with known font faces."""
     from unicodedata import name as unicode_name
 
     base = style.font or "Calibri"
@@ -172,8 +172,10 @@ def _word_explicit_edges(paragraph, style, *, in_cell=True):
     # Do not estimate unsupported tabs, reverse alignment/indentation tricks,
     # or the paragraph-mark metrics of empty/other-script-only lines.
     if (paragraph.right_tab or paragraph.list_kind or paragraph.heading_level
-            or paragraph.quoted or style.east_asia_font
-            or (in_cell and not any(r.kind == "break" for r in paragraph.runs))):
+            or paragraph.quoted or style.east_asia_font):
+        return ()
+    single_cell_line = in_cell and not any(r.kind == "break" for r in paragraph.runs)
+    if single_cell_line and (not allow_single_line or any(r.kind != "text" for r in paragraph.runs)):
         return ()
     base_ratios = word_table_line_metrics(base_face, bool(style.bold), bool(style.italic))
     if base_ratios is None:
@@ -211,6 +213,9 @@ def _word_explicit_edges(paragraph, style, *, in_cell=True):
             point_size = run.size or size
             bold = bool(style.bold if run.bold is None else run.bold)
             italic = bool(style.italic if run.italic is None else run.italic)
+            if single_cell_line and (not latin or family != base_face or point_size != size
+                                     or bold != bool(style.bold) or italic != bool(style.italic)):
+                return ()
             ratios = word_table_line_metrics(family, bold, italic)
             if ratios is None:
                 return ()
@@ -253,8 +258,11 @@ def set_word_preview_geometry(document) -> None:
                     block.word_exact_baseline = True
                     block.word_block_spacing = body
                 elif rule == "at-least":
+                    # Inter-line leading alone cannot enlarge a single-line box.
+                    # Carry the face edges so an eligible cell contributes its
+                    # Word minimum to the row, including beside a vertical merge.
                     block.word_at_least_edges = tuple((a, d) for a, d, _ in
-                        _word_explicit_edges(block, style, in_cell=in_cell))
+                        _word_explicit_edges(block, style, in_cell=in_cell, allow_single_line=True))
                     block.word_block_spacing = body and bool(block.word_at_least_edges)
                 elif rule == "multiple" and block.word_line_metrics is None:
                     factor = block.line_spacing if block.line_spacing is not None else style.line_spacing
