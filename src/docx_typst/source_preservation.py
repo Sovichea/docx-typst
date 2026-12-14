@@ -61,7 +61,9 @@ def _dependencies(base: Path, text: str) -> dict[str, str]:
 
     def collect(parent: Path, content: str) -> None:
         for match in re.finditer(r'"([^"\r\n]+)"', content):
-            candidate = (parent / match.group(1)).resolve()
+            reference = match.group(1)
+            # In Typst an initial slash is relative to the project root.
+            candidate = (base / reference.lstrip("/") if reference.startswith("/") else parent / reference).resolve()
             if not candidate.is_relative_to(base) or not candidate.is_file():
                 continue
             relative = candidate.relative_to(base).as_posix()
@@ -102,6 +104,30 @@ def _imports(text: str) -> str:
                 result.append(line)
         index += 1
     return "\n".join(result)
+
+
+def reconstruction_imports(reader: Any) -> str:
+    """Keep usable retained imports; report unavailable local modules."""
+    imports = reader.native_sources.get("imports", "")
+    root = reader.output.resolve()
+    keep: list[str] = []
+    for item in re.split(r"(?m)(?=^#import\s)", imports):
+        if not item.strip():
+            continue
+        match = re.match(r'#import\s+("(?:[^"\\]|\\.)*")', item)
+        if match:
+            path = json.loads(match.group(1))
+            if not path.startswith("@"):
+                target = (root / path.lstrip("/")).resolve()
+                if not target.is_relative_to(root) or not target.is_file():
+                    reader.warn(
+                        "missing_native_import", "approximated", path,
+                        source_type="retained Typst import", fallback="available Word content",
+                        reason="module not present in the reconstructed project",
+                    )
+                    continue
+        keep.append(item.rstrip())
+    return "\n".join(keep)
 
 
 def attach_sources(writer: Any) -> None:

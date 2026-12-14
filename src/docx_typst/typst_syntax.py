@@ -105,7 +105,7 @@ def typst_escape(text: str) -> str:
     """
     out: list[str] = []
     for index, char in enumerate(text):
-        if char in "\\#$*_`[]<>@~":
+        if char in "\\#$*_`[]<>@~()":
             out.append("\\" + char)
         elif char == "\u00a0":
             out.append("~")

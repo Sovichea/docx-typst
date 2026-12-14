@@ -160,7 +160,7 @@ def render_runs(runs: Iterable[Run]) -> str:
     items = list(runs)
     leading, trailing = set(), set()
     for index, run in enumerate(items):
-        if run.kind != "image":
+        if run.kind not in {"image", "field"}:
             continue
         for step, marked in ((-1, trailing), (1, leading)):
             neighbor = index + step
@@ -191,14 +191,6 @@ def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = Fa
         return "#h(24pt)"
     if run.kind == "image":
         return _render_inline_image(run)
-    if run.kind == "field":
-        if run.field in {"PAGE_PADDED", "NUMPAGES_PADDED"}:
-            return "#docx-page-number-padded()" if run.field == "PAGE_PADDED" else "#docx-page-count-padded()"
-        if run.field == "PAGE":
-            return "#docx-page-number()"
-        if run.field in {"NUMPAGES", "SECTIONPAGES"}:
-            return "#docx-page-count()"
-        return f"#docx-field({typst_string(run.field or '')})"
     if run.kind == "footnote":
         text = ""
         if run.footnote is not None:
@@ -206,10 +198,16 @@ def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = Fa
         return f"#footnote[{text}]"
     if run.kind == "math":
         return f"#docx-math({typst_string(run.text)})"
-    if not run.text:
-        return ""
-    content = _render_text(run.text, keep_leading=keep_leading, keep_trailing=keep_trailing,
-                           space_font=run.typst_space_font)
+    if run.kind == "field":
+        helper = {"PAGE": "docx-page-number", "NUMPAGES": "docx-page-count",
+                  "SECTIONPAGES": "docx-page-count", "PAGE_PADDED": "docx-page-number-padded",
+                  "NUMPAGES_PADDED": "docx-page-count-padded"}.get(run.field)
+        content = f"#{helper}()" if helper else f"#docx-field({typst_string(run.field or '')})"
+    else:
+        if not run.text:
+            return ""
+        content = _render_text(run.text, keep_leading=keep_leading, keep_trailing=keep_trailing,
+                               space_font=run.typst_space_font)
     if run.code:
         content = f"#raw({typst_string(run.text)})"
     if run.style_name and run.style_name.lower() in {"strong", "emphasis"}:
@@ -301,7 +299,7 @@ def _render_spaces(line: str, *, keep_leading: bool = False, keep_trailing: bool
 
 def _render_inline_image(run: Run) -> str:
     image = run.image
-    if image is not None and image.typst_source:
+    if image is not None and image.typst_source and not image.path:
         return image.typst_source
     if image is None or not image.path:
         label = (image.alt if image is not None else None) or "image"
@@ -444,7 +442,9 @@ def _paragraph_args(paragraph: Paragraph, *, for_list: bool = False) -> list[str
 
 def render_image(block: ImageBlock) -> str:
     image = block.image
-    if image.typst_source:
+    # With reconstruction the visible Word image wins over native code.
+    # An authored body may refer to local definitions not rebuilt from DOCX.
+    if image.typst_source and not image.path:
         return image.typst_source
     if not image.path:
         return f"#docx-unsupported-image({typst_string(image.alt or 'image')})"

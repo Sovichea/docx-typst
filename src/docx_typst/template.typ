@@ -35,7 +35,7 @@
 }
 
 #let docx-anchor(name) = {
-  [#label(name)]
+  [#metadata(none)#label(name)]
 }
 
 #let docx-anchor-link(name, body) = {

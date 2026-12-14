@@ -14,7 +14,7 @@ BOOLS = {"bold", "italic", "underline", "strike", "small_caps", "all_caps",
 ASVG = "{http://schemas.microsoft.com/office/drawing/2016/SVG/main}svgBlip"
 
 
-def _model_state(model, output: Path):
+def _model_state(model, output: Path, *, legacy_page_field_format=False):
     data = asdict(model)
     styles = data["styles"]
 
@@ -36,6 +36,10 @@ def _model_state(model, output: Path):
         if isinstance(value, list):
             return [normalize(v, key, style) for v in value]
         if isinstance(value, dict):
+            if legacy_page_field_format and value.get("kind") == "field":
+                from .model import Run
+
+                value = asdict(Run(kind="field", field=value["field"]))
             current = style or resolved.get("Normal", {})
             if "style" in value:
                 current = resolved.get(value.get("style") or "Normal", current)
@@ -126,9 +130,10 @@ def _package_state(document):
             "indents": sorted(indents), "extra": sorted(extra)}
 
 
-def semantic_state(reader, model):
+def semantic_state(reader, model, *, legacy_page_field_format=False):
     counts = reader.counts.copy()
-    state = _model_state(model, reader.output)
+    options = {"legacy_page_field_format": legacy_page_field_format}
+    state = _model_state(model, reader.output, **options)
     # Native canvas restoration retains the original source. Read the actual
     # text-box paragraphs too, so a Word-only font/style edit cannot hide in it.
     boxes = []
@@ -149,7 +154,8 @@ def semantic_state(reader, model):
             spec = model.styles.get(block.style or "Normal")
             block.space_before = spec.space_before if spec and spec.space_before is not None else 0
     if boxes:
-        state["textboxes"] = _model_state(replace(model, blocks=boxes, header=[], footer=[]), reader.output)
+        state["textboxes"] = _model_state(replace(model, blocks=boxes, header=[], footer=[]),
+                                          reader.output, **options)
     reader.counts.clear()
     reader.counts.update(counts)
     return state
@@ -174,6 +180,7 @@ def snapshot_entry(writer):
         return None
     content = path.read_bytes()
     return {"filename": path.name, "source": base64.b64encode(content).decode("ascii"),
+            "page_field_format": True,
             "sha256": hashlib.sha256(content).hexdigest()}
 
 
@@ -192,7 +199,8 @@ def restored_entry(reader, model):
     record = reader.native_sources.get("entry")
     if not record or "baseline" not in record or reader.native_sources.get("_asset_issues"):
         return None
-    state = {"model": semantic_state(reader, model), "package": _package_state(reader.docx)}
+    state = {"model": semantic_state(reader, model, legacy_page_field_format=not record.get("page_field_format")),
+             "package": _package_state(reader.docx)}
     if not equivalent(record["baseline"], state):
         reader.warn("native_source_changed", "approximated", "document",
                     source_type="native source snapshot", fallback="reconstruct current Word content",

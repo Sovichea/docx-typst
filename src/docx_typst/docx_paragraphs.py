@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import re
 from unicodedata import name as _unicode_name
 from typing import Any, Iterable
@@ -231,11 +232,16 @@ class ParagraphMixin:
             command = (
                 instruction.strip().split(" ", 1)[0] if instruction.strip() else ""
             ).upper()
+            def page_field(name: str) -> list[Run]:
+                styled = next((run for run in result if run.kind == "text" and run.text.strip()), None)
+                return [replace(styled, kind="field", field=name, text="") if styled is not None
+                        else Run(kind="field", field=name)]
+
             if command == "PAGEREF" and "_dxt_document_end" in instruction:
-                return [Run(kind="field", field="NUMPAGES_PADDED" if '"00"' in instruction else "NUMPAGES")]
+                return page_field("NUMPAGES_PADDED" if '"00"' in instruction else "NUMPAGES")
             if command in {"PAGE", "NUMPAGES", "SECTIONPAGES"}:
                 self.counts["fields"] += 1
-                return [Run(kind="field", field=command, text="")]
+                return page_field(command)
             if command == "HYPERLINK":
                 match = re.search(r'"([^"]+)"', instruction)
                 target = match.group(1) if match else ""

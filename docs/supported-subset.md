@@ -369,3 +369,13 @@ Exactly line heights stay fixed, and eligible At least and Multiple paragraphs
 use measured font metrics for explicitly broken lines that fit. A soft-wrapped
 line still uses the normal flowing preview; this does not claim exact matching
 for all wrapping, contextual paragraph spacing, lists, or headings.
+
+### Packaged imports and Word-visible artwork
+
+An unchanged packaged source is restored exactly. When rebuilding instead, the
+active converter template is imported last so older wildcard imports do not
+override its generated helper signatures. Missing local imports are reported
+and are not inserted into the new entrypoint. Reconstructed static artwork
+uses the image embedded in Word when available, rather than reevaluating
+a recovered expression that may depend on an absent local variable. The
+original editable artwork remains available through exact source restoration.

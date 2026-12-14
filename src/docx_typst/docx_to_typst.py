@@ -123,14 +123,19 @@ def convert(
         from .text_bounds import set_word_preview_geometry
 
         set_word_preview_geometry(document)
-    main_text = render_document(document, explicit_defaults=template is None)
-    imports = reader.native_sources.get("imports", "")
-    if imports:
-        main_text = main_text.replace('#import "template.typ": *',
-                                      '#import "template.typ": *\n' + imports, 1)
     if original is not None:
         (output_path / "main.typ").write_bytes(original)
     else:
+        main_text = render_document(document, explicit_defaults=template is None)
+        from .source_preservation import reconstruction_imports
+
+        imports = reconstruction_imports(reader)
+        if imports:
+            # Captured imports supply custom artwork and helpers, but older
+            # wildcard imports must not override the reconstructed entrypoint's
+            # current docx-* call signatures.
+            active = '#import "template.typ": *'
+            main_text = main_text.replace(active, imports.rstrip() + "\n" + active, 1)
         (output_path / "main.typ").write_text(main_text, encoding="utf-8")
 
     template_source = (
