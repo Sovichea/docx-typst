@@ -4,7 +4,7 @@
 
 It is designed for **file-based document workflows**, including AI-agent and version-control workflows. A document can be read and revised as readable Typst source, compiled to PDF for review, and exported to DOCX without a live Word session. Supported text, styles, lists, tables, images, headers, footers, and page setup remain editable. Conversion reports identify content that is approximated, flattened, or unsupported.
 
-Version `0.1.0` is an alpha release for documents within the documented subset. It does not claim to reproduce every Word or Typst feature. Review `conversion_report.json` and inspect important pages before delivery.
+`docx-typst` is alpha software for the documented subset. Editable conversion does not guarantee the same line breaks, pagination, or visual layout in Word and Typst. Check `conversion_report.json` and compare the rendered output with the source before delivery.
 
 - [Supported subset](https://github.com/Sovichea/docx-typst/blob/main/docs/supported-subset.md)
 - [Agentic document workflow](https://github.com/Sovichea/docx-typst/blob/main/docs/agentic-document-workflow.md)
@@ -23,6 +23,8 @@ Python 3.10 through 3.13 is supported.
 ```console
 python -m pip install docx-typst
 ```
+
+For unreleased changes on `main`, clone this repository and run `python -m pip install -e .` from the checkout. The PyPI release may lag behind `main`.
 
 The Python package performs conversion and installs `typst` (typst-py), which rasterizes `docx-static` content during export. Install the [Typst CLI](https://typst.app/) separately only to compile generated projects to PDF from the command line. SVG-to-DOCX export needs Cairo native libraries through `cairosvg`; install the optional extra when needed:
 
@@ -58,15 +60,18 @@ Useful options:
 docx-to-typst report.docx --output report-typst --no-media
 docx-to-typst report.docx --output report-typst --drop-empty
 docx-to-typst report.docx --output report-typst --strict
+docx-to-typst report.docx --output rebuilt --reconstruct
 ```
+
+Use `--reconstruct` to test the actual DOCX import instead of restoring an embedded Typst source package. To preview a known font substitution, pass `--render-font "Word Family=Typst Family"`. This changes the Typst preview without rewriting the Word font declaration on re-export. See the supported subset for complex-script and font-spacing limits.
 
 ## Typst to Word
 
 ```console
-typst-to-docx report-typst/main.typ --output report-roundtrip.docx
+typst-to-docx report-typst/main.typ --output report-roundtrip.docx --strict
 ```
 
-The reverse converter reads the documented static subset. Unannotated arbitrary Typst programs, dynamic expressions, loops, and user-defined macros are not evaluated. Wrap supported calculated results in `docx-eval` to evaluate them with Typst during export. It writes `conversion_report.json` next to the output. Pass `--reference template.docx` to reuse an existing document's theme and styles, and `--strict` to fail when unsupported content is found.
+The reverse converter reads the documented static subset. Unannotated arbitrary Typst programs, dynamic expressions, loops, and user-defined macros are not evaluated. Wrap supported calculated results in `docx-eval` to evaluate them with Typst during export. It writes `conversion_report.json` next to the output. Pass `--reference template.docx` to reuse an existing document's theme and styles, and `--strict` to reject detected unsupported or lossy exports instead of publishing the candidate. The diagnostic report is still written.
 
 A typical edit-and-export loop:
 
@@ -179,7 +184,7 @@ docx-typst to-docx document-typst/main.typ --output document.docx
 | Headings and paragraph styles | Semantic headings plus a generated style table | Built-in and custom paragraph styles |
 | Character formatting | Bold, italic, underline, strike, caps, super/subscript, color, highlight, font, size | The same supported properties |
 | Lists | Bullet and numbered levels with resolved markers | List Bullet and List Number styles |
-| Tables | Grid widths, header rows, horizontal/vertical merges, cell fills, common borders | Native tables, merges, header rows, cell fills |
+| Tables | Grid widths, header rows, horizontal/vertical merges, cell padding and fills, common borders including resolved theme colors | Native tables, merges, header rows, cell padding and fills, explicit border colors and widths |
 | Images | PNG/JPEG/SVG retained; legacy formats converted or reported | PNG/JPEG embedded; SVG with Office fallback when a renderer is available |
 | Links and bookmarks | External hyperlinks and named bookmarks | External hyperlinks and internal anchors |
 | Headers and footers | Default section header/footer and page fields | Section headers, footers, page-number fields |
@@ -191,7 +196,11 @@ The reverse converter also accepts a small native Typst subset, including headin
 
 ## Reports and validation
 
-Both directions write `conversion_report.json` with counts, status, and diagnostics. A successful command does not mean every source object was reproduced.
+Both directions write `conversion_report.json` with counts, status, and diagnostics. Treat content checks, source restoration, and visual fidelity as separate results:
+
+1. Run strict conversion and review the diagnostic report.
+2. Compile the Typst project and render the DOCX in Microsoft Word. Compare paragraph and heading spacing, header/footer positions, table padding and borders, and object alignment. Page count alone is not a fidelity check.
+3. To verify a true round trip, use `--reconstruct` and repeat the checks. Exact restoration confirms the embedded source was recovered; it does not prove the DOCX reconstructs to the same layout.
 
 Compare a source DOCX with a generated Typst project:
 
@@ -214,30 +223,15 @@ backward = typst_to_docx("report-typst/main.typ", "report-roundtrip.docx")
 
 - Typst normalizes whitespace, smart punctuation, and some spacing. Word's layout engine and Typst's layout engine will not produce identical line breaks.
 - Fonts are referenced by name; available supported script fonts can be embedded when their embedding rights permit. Fonts are not installed automatically. Missing or substituted fonts change wrapping and alignment.
-- Native tables inherit literal `set table` inset and stroke rules. Left-aligned table frames align with the text margin; uniform border colors and widths are written explicitly instead of relying on Word table styles. Table/image gaps preserve paragraph spacing and explicit vertical space, with adjacent automatic gaps collapsed.
-- Table paragraph show rules such as `show table: set par(justify: false)` override inherited body justification. Word cell margins account for paragraph line boxes so padding is not added twice; the logical Typst inset remains available for source round trips. Fonts, font sizes, and line spacing are retained.
+- Native tables honor supported literal `set table` inset and stroke rules. A table-scoped rule such as `show table: set par(justify: false)` can override inherited body justification. Word and Typst may still distribute spaces or break long words differently.
+- Reconstructed tables carry explicit padding, supported merge geometry, and border widths and colors. Inherited Word theme border colors, including supported tints and shades, are resolved to explicit colors. They do not remain live links to the Word theme.
+- Word's Exactly, At least, and Multiple line-spacing rules retain their settings on re-export. Typst uses measured line boxes where supported; mixed-script fonts and complex cells can still render differently. Verify letterheads and tight tables against the actual Word render.
 - General floating shapes and text boxes are outside the supported subset; converter-authored `docx-canvas` layouts preserve their source and editable text. Comments, tracked-change metadata, native chart data, SmartArt, OLE objects, and complex equations are outside the supported subset.
 - The reverse converter does not evaluate arbitrary Typst code. Unsupported constructs are reported and, when possible, flattened into readable content.
 - Content inside `docx-static` is embedded as an image and is not editable in Word. Keep the Typst source for later revisions.
 - Review `conversion_report.json` and inspect important pages before using the output for delivery.
 
-## Development
-
-```console
-python -m pip install -e ".[test]"
-python -m pytest -q
-python -m pip install -e ".[release]"
-python -m build
-python -m twine check --strict dist/*
-```
-
-For release validation and trusted publishing setup, see [Releasing to PyPI](https://github.com/Sovichea/docx-typst/blob/main/docs/releasing.md).
-
-Open an [issue](https://github.com/Sovichea/docx-typst/issues) for questions or bug reports.
-
-## License
-
-MIT. See [LICENSE](https://github.com/Sovichea/docx-typst/blob/main/LICENSE).
+## Fonts
 
 ### Optional font embedding (Typst to Word)
 
@@ -263,3 +257,21 @@ subsetted, malformed, or otherwise skipped entries. No fonts are installed
 system-wide. Compile from inside the restored project with
 `typst compile --font-path assets/fonts main.typ`. Keep font assets private
 unless their license separately permits distribution.
+
+## Development
+
+```console
+python -m pip install -e ".[test]"
+python -m pytest -q
+python -m pip install -e ".[release]"
+python -m build
+python -m twine check --strict dist/*
+```
+
+For release validation and trusted publishing setup, see [Releasing to PyPI](https://github.com/Sovichea/docx-typst/blob/main/docs/releasing.md).
+
+Open an [issue](https://github.com/Sovichea/docx-typst/issues) for questions or bug reports.
+
+## License
+
+MIT. See [LICENSE](https://github.com/Sovichea/docx-typst/blob/main/LICENSE).
