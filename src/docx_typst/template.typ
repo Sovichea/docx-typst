@@ -43,13 +43,20 @@
 // Word line rules are physical or font-relative modes, whereas Typst leading
 // is a gap between line edges. Measure the base font instead of assuming its
 // cap height is a fixed fraction of its point size.
-#let docx-line-layout(spec, font, size, weight, font-style, rule, leading, multiple, points, render) = {
+#let docx-line-layout(spec, font, size, weight, font-style, rule, leading, multiple, points, render, word-metrics: none) = {
   let override = if leading != auto { leading } else { spec.at("leading", default: none) }
   let mode = if rule != auto { rule } else if points != auto or multiple != auto { none }
     else { spec.at("line-spacing-rule", default: none) }
   let target = if points != auto { points } else { spec.at("line-spacing-pt", default: none) }
   let factor = if multiple != auto { multiple } else { spec.at("line-spacing", default: none) }
-  if (override != none or mode == none or
+  if override == none and word-metrics != none and (mode == "multiple" or mode == none) {
+    // Physical Word single-line metrics for the verified same-font subset.
+    // Word adds multiple-line slack below the baseline, including the last line.
+    let upper = size * word-metrics.at(0)
+    let lower = size * word-metrics.at(1)
+    let pitch = (upper + lower) * if factor == none { 1 } else { factor }
+    render((gap: 0pt, top: upper, bottom: -(pitch - upper)))
+  } else if (override != none or mode == none or
       (mode in ("exact", "at-least") and target == none) or
       (mode == "multiple" and factor == none)) {
     let gap = if override != none { override } else { docx-leading(spec, size, multiple, points) }
@@ -142,6 +149,8 @@
   line-spacing: auto,
   line-spacing-pt: auto,
   line-spacing-rule: auto,
+  word-line-metrics: none,
+  word-cell-start: false,
   left-indent: auto,
   right-indent: auto,
   first-line-indent: auto,
@@ -184,7 +193,7 @@
     if bookmarks.len() > 0 {
       for name in bookmarks { docx-anchor(name) }
     }
-    if before-value > 0pt { v(before-value, weak: true) }
+    if before-value > 0pt { v(before-value, weak: not word-cell-start) }
     block(
       sticky: sticky,
       breakable: not unbreakable,
@@ -195,7 +204,7 @@
       ]
     ]
     if after-value > 0pt { v(after-value) }
-  })
+  }, word-metrics: word-line-metrics)
 }
 
 #let docx-heading(
@@ -209,6 +218,8 @@
   line-spacing: auto,
   line-spacing-pt: auto,
   line-spacing-rule: auto,
+  word-line-metrics: none,
+  word-cell-start: false,
   left-indent: auto,
   right-indent: auto,
   first-line-indent: auto,
@@ -245,14 +256,14 @@
       set par(leading: geometry.gap, first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
       body
     })
-    if before-value > 0pt { v(before-value, weak: true) }
+    if before-value > 0pt { v(before-value, weak: not word-cell-start) }
     block(sticky: sticky, breakable: not unbreakable)[
       #pad(left: left-value - hanging, right: right-value)[
         #std.align(docx-align(align-name))[#heading-body]
       ]
     ]
     if after-value > 0pt { v(after-value) }
-  })
+  }, word-metrics: word-line-metrics)
 }
 
 #let docx-item(
@@ -268,6 +279,8 @@
   line-spacing: auto,
   line-spacing-pt: auto,
   line-spacing-rule: auto,
+  word-line-metrics: none,
+  word-cell-start: false,
   left-indent: auto,
   first-line-indent: auto,
   gutter: 4pt,
@@ -293,7 +306,7 @@
   docx-line-layout(spec, font, size, weight, font-style, line-spacing-rule, leading, line-spacing, line-spacing-pt, geometry => {
     set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking, top-edge: geometry.top, bottom-edge: geometry.bottom)
     set par(leading: geometry.gap)
-    if before-value > 0pt { v(before-value, weak: true) }
+    if before-value > 0pt { v(before-value, weak: not word-cell-start) }
     block(width: 100%)[
       #pad(left: marker-column)[
         #grid(
@@ -306,7 +319,7 @@
       ]
     ]
     if after-value > 0pt { v(after-value) }
-  })
+  }, word-metrics: word-line-metrics)
 }
 
 #let docx-inline-image(path, width: auto, height: auto, alt: none, fit: "cover") = {
@@ -378,6 +391,7 @@
   cell-no-wrap: (),
   borders: (:),
   native-text-bounds: true,
+  word-row-insets: false,
   text-style: none,
   valigns: (),
   keep-together: false,
@@ -422,11 +436,34 @@
       }
     }
   }
-  let cell-align = docx-align(align)
+  let resolve-inset = value => if type(value) == dictionary {
+    (top: value.at("top", default: value.at("y", default: value.at("rest", default: 0pt))),
+     bottom: value.at("bottom", default: value.at("y", default: value.at("rest", default: 0pt))),
+     left: value.at("left", default: value.at("x", default: value.at("rest", default: 0pt))),
+     right: value.at("right", default: value.at("x", default: value.at("rest", default: 0pt))))
+  } else { (top: value, bottom: value, left: value, right: value) }
+  let defaults = resolve-inset(inset)
+  let cell-insets-at = key => {
+    let override = inset-map.at(key, default: (:))
+    if type(override) == dictionary { defaults + override } else { resolve-inset(override) }
+  }
   let rows = ()
   let index = 0
   for r in range(0, nrows) {
     let row-cells = ()
+    let shared-insets = word-row-insets and not merges.any(m => m.at(2) > 1 and m.at(0) <= r and r < m.at(0) + m.at(2))
+    let row-top = 0pt
+    let row-bottom = 0pt
+    if shared-insets {
+      for c in range(0, ncols) {
+        let key = str(r) + ":" + str(c)
+        if not key in covered {
+          let margins = cell-insets-at(key)
+          row-top = calc.max(row-top, margins.top)
+          row-bottom = calc.max(row-bottom, margins.bottom)
+        }
+      }
+    }
     for c in range(0, ncols) {
       let key = str(r) + ":" + str(c)
       if key in covered { continue }
@@ -447,7 +484,17 @@
       }
       cell-stroke = border-map.at(key, default: cell-stroke)
       let cell-align = docx-align(align-map.at(key, default: align))
-      let cell-inset = inset-map.at(key, default: inset)
+      let cell-inset = if shared-insets {
+        let resolved = cell-insets-at(key)
+        // Word sizes from the inside border; Typst's grid uses border centers.
+        let half-width = edge => {
+          let boundary = if type(cell-stroke) == dictionary { cell-stroke.at(edge, default: none) }
+            else { cell-stroke }
+          if type(boundary) == type(0.5pt + black) { (if boundary.thickness == auto { 0.5pt } else { boundary.thickness }) / 2 }
+          else if type(boundary) == length { boundary / 2 } else { 0pt }
+        }
+        resolved + (top: row-top + half-width("top"), bottom: row-bottom + half-width("bottom"))
+      } else { inset-map.at(key, default: inset) }
       let cell-fill = if fill == none { none } else if type(fill) == color { fill } else { rgb(fill) }
       if span.at(0) > 1 or span.at(1) > 1 {
         row-cells.push(table.cell(

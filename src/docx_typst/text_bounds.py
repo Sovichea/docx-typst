@@ -1,5 +1,6 @@
 """Translate Typst's tight first/last text edges to Word paragraph line boxes."""
 from functools import lru_cache
+from struct import unpack_from
 import json
 from typing import Any
 
@@ -105,3 +106,57 @@ def text_width(font: str, size: float, weight: str, text: str) -> float | None:
         return float(json.loads(typst.query(source.encode(), "metadata", field="value", one=True)))
     except Exception:
         return None
+
+
+@lru_cache(maxsize=1)
+def _installed_line_metrics():
+    from fontTools.ttLib import TTCollection, TTFont, TTLibError
+
+    from .font_embedding import _system_font_paths
+
+    files = list(_system_font_paths())
+    for parent in {file.parent for file in files}:
+        files.extend(parent.glob("*.ttc"))
+        files.extend(parent.glob("*.otc"))
+    catalog = {}
+    for path in sorted(set(files)):
+        try:
+            collection = path.suffix.lower() in {".ttc", ".otc"}
+            if collection:
+                with TTCollection(path, lazy=True) as faces:
+                    for face in faces.fonts:
+                        _collect_line_metrics(face, catalog)
+            else:
+                with TTFont(path, lazy=True) as face:
+                    _collect_line_metrics(face, catalog)
+        except (OSError, ValueError, KeyError, TTLibError):
+            continue
+    return catalog
+
+
+def _collect_line_metrics(face, catalog):
+    if "fvar" in face:
+        return
+    # The SFNT head table stores unitsPerEm at offset 18 and macStyle at 44.
+    # Read only those fields; old timestamps are irrelevant for these metrics.
+    head = face.getTableData("head")
+    if len(head) < 54:
+        return
+    em = unpack_from(">H", head, 18)[0]
+    style = unpack_from(">H", head, 44)[0]
+    if not em:
+        return
+    os2 = face["OS/2"]
+    values = os2.usWinAscent / em, os2.usWinDescent / em
+    if not 0 < values[0] or not 0 < sum(values) < 4:
+        return
+    for ident in (1, 16):
+        family = face["name"].getDebugName(ident)
+        if family:
+            catalog.setdefault((family.casefold(), bool(style & 1), bool(style & 2)), set()).add(values)
+
+
+def word_table_line_metrics(family, bold=False, italic=False):
+    """OpenType ratios for simple same-face lines; do not guess a substitute."""
+    faces = _installed_line_metrics().get((family.casefold(), bold, italic), ())
+    return next(iter(faces)) if len(faces) == 1 else None

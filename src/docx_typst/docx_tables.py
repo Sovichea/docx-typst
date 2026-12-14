@@ -22,6 +22,25 @@ class TableMixin:
             ancestry.append(style.element)
             seen.add(style.style_id)
             style = style.base_style
+        # Table paragraphs inherit whole-table spacing above docDefaults,
+        # but below a paragraph style or direct paragraph formatting.
+        table_ppr = []
+        conditional_spacing = False
+        for element in ancestry:
+            for rule in xpath(element, "./w:tblStylePr"):
+                ppr = first(rule, "./w:pPr")
+                if first(ppr, "./w:spacing") is not None:
+                    if attr(rule, "w:type") == "wholeTable":
+                        table_ppr.append(ppr)
+                    else:
+                        conditional_spacing = True
+            ppr = first(element, "./w:pPr")
+            if first(ppr, "./w:spacing") is not None:
+                table_ppr.append(ppr)
+        if conditional_spacing:
+            self.warn("conditional_table_spacing", "approximated", f"table:{self.counts['tables']}",
+                      source_type="table style", fallback="whole-table paragraph spacing",
+                      reason="conditional table-style paragraph spacing is not resolved")
         props = [first(element, "./w:tblPr") for element in reversed(ancestry)] + [tbl_pr]
         rtl = False
         for prop in props:
@@ -88,7 +107,7 @@ class TableMixin:
                 width = twips(attr(first(tc_pr, "./w:tcW"), "w:w"))
                 fill = _cell_fill(tc_pr, self.theme)
                 valign = attr(first(tc_pr, "./w:vAlign"), "w:val")
-                cell_blocks = self._read_container(tc, part, section_break=False)
+                cell_blocks = self._read_container(tc, part, section_break=False, table_ppr=tuple(table_ppr))
                 cell = TableCell(
                     blocks=cell_blocks,
                     colspan=span,
@@ -145,6 +164,7 @@ class TableMixin:
             borders=border_map if len(set(border_map.values())) > 1 else {},
             keep_together=bool(keep_rows) and all(keep_rows),
             cell_default_insets=table_insets,
+            word_row_insets=getattr(self, "word_table_preview", True),
         )
 
 

@@ -45,6 +45,9 @@ def _apply_render_fonts(document, mapping: dict[str, str]) -> dict[str, int]:
     def walk(blocks) -> None:
         for block in blocks:
             if isinstance(block, Paragraph):
+                spec = document.styles.get(block.style or "Normal")
+                if spec is not None and spec.typst_font is not None:
+                    block.word_line_metrics = None
                 for run in block.runs:
                     run.typst_font = replacement(run.font)
                     if run.footnote:
@@ -90,6 +93,7 @@ def convert(
         extract_media=extract_media,
         keep_empty=keep_empty,
     )
+    reader.word_table_preview = template is None
     document = reader.read()
     from .roundtrip_source import restored_entry
     original = (restored_entry(reader, document)

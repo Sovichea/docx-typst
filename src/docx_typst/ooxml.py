@@ -344,7 +344,8 @@ class StyleResolver:
     def paragraph_style_name(self, paragraph: Any) -> str:
         return self.style_name(self.paragraph_style_id(paragraph)) or "Normal"
 
-    def _ppr_sources(self, paragraph: Any, numbering_ppr: Any | None = None) -> list[Any]:
+    def _ppr_sources(self, paragraph: Any, numbering_ppr: Any | None = None,
+                     table_ppr: tuple[Any, ...] = ()) -> list[Any]:
         sources: list[Any] = []
         ppr = first(paragraph, "./w:pPr")
         if ppr is not None:
@@ -355,12 +356,19 @@ class StyleResolver:
                 sources.append(item)
         if numbering_ppr is not None:
             sources.append(numbering_ppr)
+        sources.extend(table_ppr)
         if self.default_ppr is not None:
             sources.append(self.default_ppr)
         return sources
 
     def paragraph_properties(self, paragraph: Any, numbering_ppr: Any | None = None) -> dict[str, Any]:
         return self._paragraph_properties_from(self._ppr_sources(paragraph, numbering_ppr))
+
+    def table_paragraph_spacing(self, paragraph: Any, table_ppr: tuple[Any, ...],
+                                numbering_ppr: Any | None = None) -> dict[str, Any]:
+        sources = self._ppr_sources(paragraph, numbering_ppr, table_ppr)
+        return {k: v for k, v in self._paragraph_properties_from(sources).items()
+                if k in {"space_before", "space_after", "line_spacing", "line_spacing_pt", "line_spacing_rule"}}
 
     def style_paragraph_properties(self, style_id: str | None) -> dict[str, Any]:
         sources: list[Any] = []

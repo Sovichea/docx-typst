@@ -43,7 +43,8 @@ def _model_state(model, output: Path):
                 current = resolved[value["name"]]
             result = {}
             for k, v in value.items():
-                if k in {"source_part", "original_name", "derived_path", "original_path", "path"}:
+                if k in {"source_part", "original_name", "derived_path", "original_path", "path",
+                         "word_line_metrics", "word_row_insets"}:
                     continue
                 if k in BOOLS and v is None:
                     v = current.get(k, False)

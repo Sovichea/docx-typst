@@ -336,15 +336,16 @@ def render_block(block: Block, indent: int = 0) -> str:
     return ""
 
 
-def render_paragraph(paragraph: Paragraph) -> str:
+def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
     body = render_runs(paragraph.runs)
+    edge = ["word-cell-start: true"] if cell_start else []
     if paragraph.heading_level is not None:
         args = [
             "styles: docx-styles",
             f"level: {paragraph.heading_level}",
             f"style: {typst_string(paragraph.style or f'Heading {paragraph.heading_level}')}",
         ]
-        args.extend(_paragraph_args(paragraph))
+        args.extend(_paragraph_args(paragraph) + edge)
         return f"#docx-heading({', '.join(args)})[{body}]"
     if paragraph.list_kind:
         args = [
@@ -357,15 +358,18 @@ def render_paragraph(paragraph: Paragraph) -> str:
             args.append(f"marker: {typst_string(paragraph.marker)}")
         if paragraph.number_id is not None:
             args.append(f"num-id: {paragraph.number_id}")
-        args.extend(_paragraph_args(paragraph, for_list=True))
+        args.extend(_paragraph_args(paragraph, for_list=True) + edge)
         return f"#docx-item({', '.join(args)})[{body}]"
     args = ["styles: docx-styles", f"style: {typst_string(paragraph.style or 'Normal')}"]
-    args.extend(_paragraph_args(paragraph))
+    args.extend(_paragraph_args(paragraph) + edge)
     return f"#docx-para({', '.join(args)})[{body}]"
 
 
 def _paragraph_args(paragraph: Paragraph, *, for_list: bool = False) -> list[str]:
     args: list[str] = []
+    if paragraph.word_line_metrics is not None:
+        ascent, descent = paragraph.word_line_metrics
+        args.append(f"word-line-metrics: ({ascent:.6f}, {descent:.6f})")
     if paragraph.native_cap_height is not None:
         args.append(f"native-cap-height: {format_number(paragraph.native_cap_height)}pt")
     if paragraph.align and not for_list:
@@ -484,6 +488,8 @@ def render_table(table: TableBlock) -> str:
     if table.borders:
         lines.append("  borders: (" + ", ".join(f"{edge}: {value}" for edge, value in table.borders.items()) + "),")
     lines.append(f"  native-text-bounds: {_bool(table.native_text_bounds)},")
+    if table.word_row_insets:
+        lines.append("  word-row-insets: true,")
     if table.cell_default_insets:
         values = tuple(table.cell_default_insets.values())
         if all(value == values[0] for value in values):
@@ -510,15 +516,17 @@ def render_table(table: TableBlock) -> str:
     lines.append("  cells: (")
     for row in table.rows:
         for cell in row:
-            content = _render_cell(cell)
+            content = _render_cell(cell, word_preview=table.word_row_insets)
             lines.append(f"    [{content}],")
     lines.append("  ),")
     lines.append(")")
     return "\n".join(lines)
 
 
-def _render_cell(cell: TableCell) -> str:
-    rendered = [render_block(block).strip() for block in cell.blocks]
+def _render_cell(cell: TableCell, *, word_preview: bool = False) -> str:
+    rendered = [render_paragraph(block, cell_start=True) if word_preview and i == 0
+                and isinstance(block, Paragraph) else render_block(block).strip()
+                for i, block in enumerate(cell.blocks)]
     return "\n\n".join(item for item in rendered if item)
 
 

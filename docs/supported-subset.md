@@ -46,6 +46,20 @@ Supported table properties:
 
 Complex border combinations, diagonal borders, table indentation, and conditional table-style formatting are approximated with a default table grid.
 
+Word-origin tables recover whole-table paragraph spacing above document defaults
+and below direct paragraph or paragraph-style spacing. Effective cell paragraph
+overrides are written explicitly when they differ from paragraph defaults. Do not
+replace a final paragraph's after-spacing with zero globally: a Word table style
+can supply zero, but an explicit nonzero value still renders in Word.
+
+The bundled Typst preview applies shared top and bottom row insets separately
+from the authored per-cell insets. For simple single-face Latin paragraphs with
+available static font metrics, the source also records their baseline and
+line-box ratios. These preview settings are not written into Word margins.
+Vertically merged row bands, conditional table-style spacing, mixed-script/font
+line boxes, and interactions among adjacent paragraphs can still differ.
+
+
 ## Images
 
 Supported image handling:

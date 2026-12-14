@@ -250,6 +250,7 @@ class Paragraph:
     quoted: bool = False
     native_cap_height: float | None = None
     native_flow: bool = False
+    word_line_metrics: tuple[float, float] | None = None
 
     def plain_text(self) -> str:
         return "".join(run.text for run in self.runs if run.kind == "text")
@@ -285,6 +286,7 @@ class TableBlock:
     space_before: float | None = None
     space_after: float | None = None
     native_text_bounds: bool = False
+    word_row_insets: bool = False
     borders: dict[str, str] = field(default_factory=dict)
     column_weights: list[float] = field(default_factory=list)
 

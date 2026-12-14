@@ -238,7 +238,8 @@ class BaseDocxReader:
             self.counts["blocks"] += 1
         return blocks
 
-    def _read_container(self, container: Any, part: Any, *, section_break: bool = True) -> list[Block]:
+    def _read_container(self, container: Any, part: Any, *, section_break: bool = True,
+                        table_ppr: tuple[Any, ...] | None = None) -> list[Block]:
         previous = self._current_part
         self._current_part = part
         blocks: list[Block] = []
@@ -246,7 +247,7 @@ class BaseDocxReader:
             for node in container:
                 name = local_name(node)
                 if name == "p":
-                    blocks.extend(self._read_paragraph(node, part))
+                    blocks.extend(self._read_paragraph(node, part, table_ppr=table_ppr))
                 elif name == "tbl":
                     blocks.append(self._read_table(node, part))
                 elif name in {"sdt", "customXml", "smartTag"}:
@@ -256,6 +257,7 @@ class BaseDocxReader:
                             content if content is not None else node,
                             part,
                             section_break=False,
+                            table_ppr=table_ppr,
                         )
                     )
                 elif name == "altChunk":
