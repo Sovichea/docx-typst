@@ -277,3 +277,18 @@ and mixed-script paragraphs in the rendered document.
 New source snapshots include the rule so a Word-only rule change is not ignored
 on reimport. For snapshots from older converter versions that did not record it,
 exact restoration can be unavailable; keep the original Typst project.
+
+### Explicit render font for a Word substitution
+
+When a desktop Word reference uses a known substitute for a missing declared font,
+pass a document-specific mapping, for example:
+
+    docx-to-typst source.docx --output project --render-font "Siemreap=DaunPenh"
+
+The left family is the Word document's declared font; the right family is the
+installed font to use only in the Typst render. The converter records the mapping
+and number of matched style/run occurrences. The generated Typst keeps both
+names explicit and DOCX re-export retains the original Word declaration. The
+option reconstructs the project rather than rewriting a packaged source snapshot.
+It is opt-in, requires the bundled template, and neither installs fonts nor
+automatically detects which family Word rendered. Normal line breaking still applies.

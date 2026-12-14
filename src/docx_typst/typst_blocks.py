@@ -291,6 +291,7 @@ class BlockBuilderMixin:
             "super",
             "upper",
             "highlight",
+            "docx-font-view",
             "raw",
         }:
             paragraph = Paragraph(style="Normal", runs=self.inline.parse("#" + call.raw), native_flow=True)

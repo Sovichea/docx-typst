@@ -65,6 +65,7 @@ class StyleDef:
     font: str | None = None
     east_asia_font: str | None = None
     word_font: str | None = None
+    typst_font: str | None = None
     size: float | None = None
     bold: bool | None = None
     italic: bool | None = None
@@ -185,6 +186,7 @@ class Run:
     highlight: str | None = None
     font: str | None = None
     east_asia_font: str | None = None
+    typst_font: str | None = None
     size: float | None = None
     code: bool = False
     link: str | None = None

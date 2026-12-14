@@ -9,6 +9,11 @@
   if style != none and style in styles { styles.at(style) } else { (:) }
 }
 
+// The Word family remains explicit in the source for lossless re-export.
+#let docx-font-view(word: none, render: none, body) = {
+  if render != none { text(font: render, body) } else { body }
+}
+
 #let docx-align(name) = {
   if type(name) != str { name }
   else if name == "center" { center }
@@ -148,7 +153,7 @@
   body,
 ) = {
   let spec = docx-spec(styles, style)
-  let font = spec.at("font", default: "Calibri")
+  let font = spec.at("typst-font", default: spec.at("font", default: "Calibri"))
   let size = spec.at("size", default: 11pt)
   let fill = spec.at("fill", default: black)
   let weight = spec.at("weight", default: if spec.at("bold", default: false) { "bold" } else { "regular" })
@@ -214,7 +219,7 @@
   body,
 ) = {
   let spec = docx-spec(styles, style)
-  let font = spec.at("font", default: "Calibri Light")
+  let font = spec.at("typst-font", default: spec.at("font", default: "Calibri Light"))
   let size = spec.at("size", default: (11pt + level * 2pt))
   let fill = spec.at("fill", default: black)
   let weight = spec.at("weight", default: if spec.at("bold", default: true) { "bold" } else { "regular" })
@@ -269,7 +274,7 @@
   body,
 ) = {
   let spec = docx-spec(styles, style)
-  let font = spec.at("font", default: "Calibri")
+  let font = spec.at("typst-font", default: spec.at("font", default: "Calibri"))
   let size = spec.at("size", default: 11pt)
   let fill = spec.at("fill", default: black)
   let weight = spec.at("weight", default: if spec.at("bold", default: false) { "bold" } else { "regular" })

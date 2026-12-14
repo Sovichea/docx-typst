@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from collections import Counter
 import shutil
 from typing import Any
 
@@ -15,11 +16,54 @@ from .docx_paragraphs import ParagraphMixin
 from .docx_reader import BaseDocxReader
 from .docx_tables import TableMixin
 from .font_extraction import extract_embedded_fonts
+from .model import ImageBlock, Paragraph, SectionBreak, TableBlock
 from .typst_render import render_document
 
 
 class DocxReader(ParagraphMixin, MediaMixin, TableMixin, BaseDocxReader):
     """Forward reader composed of paragraph, media, and table mixins."""
+
+
+def render_font_pair(value: str) -> tuple[str, str]:
+    word, equals, visual = value.partition("=")
+    if not equals or not word.strip() or not visual.strip():
+        raise argparse.ArgumentTypeError("use a font mapping of the form WORD_FAMILY=TYPST_FAMILY")
+    return word.strip(), visual.strip()
+
+
+def _apply_render_fonts(document, mapping: dict[str, str]) -> dict[str, int]:
+    by_name = {name.casefold(): (name, face) for name, face in mapping.items()}
+    counts: Counter[str] = Counter()
+
+    def replacement(name: str | None) -> str | None:
+        if name is not None and name.casefold() in by_name:
+            original, face = by_name[name.casefold()]
+            counts[original] += 1
+            return face
+        return None
+
+    def walk(blocks) -> None:
+        for block in blocks:
+            if isinstance(block, Paragraph):
+                for run in block.runs:
+                    run.typst_font = replacement(run.font)
+                    if run.footnote:
+                        walk(run.footnote.blocks)
+            elif isinstance(block, TableBlock):
+                for row in block.rows:
+                    for cell in row:
+                        walk(cell.blocks)
+            elif isinstance(block, ImageBlock):
+                walk(block.caption)
+            elif isinstance(block, SectionBreak):
+                walk(block.header)
+                walk(block.footer)
+
+    for spec in document.styles.values():
+        spec.typst_font = replacement(spec.font)
+    for blocks in (document.blocks, document.header, document.footer):
+        walk(blocks)
+    return dict(counts)
 
 
 def convert(
@@ -32,7 +76,10 @@ def convert(
     strict: bool = False,
     restore_source: bool = True,
     extract_fonts: bool = False,
+    render_fonts: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    if render_fonts and template is not None:
+        raise ValueError("render font substitutions require the bundled Typst template")
     source_path = Path(source)
     output_path = Path(output)
     output_path.mkdir(parents=True, exist_ok=True)
@@ -45,7 +92,11 @@ def convert(
     )
     document = reader.read()
     from .roundtrip_source import restored_entry
-    original = restored_entry(reader, document) if restore_source and extract_media and keep_empty and template is None else None
+    original = (restored_entry(reader, document)
+                if restore_source and extract_media and keep_empty and template is None and not render_fonts else None)
+    render_counts = _apply_render_fonts(document, render_fonts) if render_fonts else {}
+    font_views = [{"word": name, "typst": face, "occurrences": render_counts.get(name, 0)}
+                  for name, face in (render_fonts or {}).items()]
     main_text = render_document(document, explicit_defaults=template is None)
     imports = reader.native_sources.get("imports", "")
     if imports:
@@ -99,6 +150,8 @@ def convert(
     }
     if extract_fonts:
         manifest["embedded_fonts"] = fonts
+    if font_views:
+        manifest["render_font_substitutions"] = font_views
     (output_path / "asset_manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -119,6 +172,8 @@ def convert(
         "diagnostics": [item.as_dict() for item in document.diagnostics],
         "styles": sorted(document.styles),
     }
+    if font_views:
+        report["render_font_substitutions"] = font_views
     if extract_fonts:
         report["embedded_fonts"] = fonts
         if reader.counts["fonts_skipped"]:
@@ -151,6 +206,8 @@ def main() -> None:
     )
     parser.add_argument("--extract-fonts", action="store_true",
                         help="extract eligible embedded fonts to project-local assets/fonts")
+    parser.add_argument("--render-font", type=render_font_pair, action="append", metavar="WORD=TYPST",
+                        help="use a replacement in the Typst render but retain the declared Word font")
     parser.add_argument("--no-media", action="store_true", help="do not extract images")
     parser.add_argument(
         "--drop-empty",
@@ -171,6 +228,7 @@ def main() -> None:
         strict=args.strict,
         restore_source=not args.reconstruct,
         extract_fonts=args.extract_fonts,
+        render_fonts=dict(args.render_font or []),
     )
     counts = report["counts"]
     print(

@@ -129,6 +129,14 @@ class InlineParser:
 
     def _call(self, call: TypstCall, runs: list[Run]) -> bool:
         name = call.name
+        if name == "docx-font-view":
+            word = call.arg("word")
+            if not isinstance(word, str) or call.body is None:
+                return False
+            inner = self.parse(call.body.text)
+            _apply(inner, font=word)
+            runs.extend(inner)
+            return True
         if name == "docx-money":
             runs.extend([Run(text=str(call.arg("symbol", "$"))), Run(kind="money-tab"), Run(text=str(call.positional[0]))])
             return True

@@ -45,6 +45,8 @@ def style_entry(name: str, spec: StyleDef) -> str:
         fields.append(f"east-asia-font: {typst_string(spec.east_asia_font)}")
     if spec.word_font:
         fields.append(f"word-font: {typst_string(spec.word_font)}")
+    if spec.typst_font:
+        fields.append(f"typst-font: {typst_string(spec.typst_font)}")
     if spec.size is not None:
         fields.append(f"size: {format_length(spec.size)}")
     if spec.weight:
@@ -215,7 +217,7 @@ def render_run(run: Run) -> str:
     text_args: list[str] = []
     if run.weight:
         text_args.append(f"weight: {typst_string(run.weight)}")
-    if run.font:
+    if run.font and not run.typst_font:
         text_args.append(f"font: {typst_string(run.font)}")
     if run.size is not None:
         text_args.append(f"size: {format_length(run.size)}")
@@ -223,6 +225,8 @@ def render_run(run: Run) -> str:
         text_args.append(f"fill: rgb({typst_string(run.color)})")
     if text_args:
         content = f"#text({', '.join(text_args)})[{content}]"
+    if run.typst_font and run.font:
+        content = f"#docx-font-view(word: {typst_string(run.font)}, render: {typst_string(run.typst_font)})[{content}]"
     if run.highlight:
         content = f"#highlight(fill: rgb({typst_string(run.highlight)}))[{content}]"
     if run.bold and run.italic:
