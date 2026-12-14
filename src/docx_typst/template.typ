@@ -139,10 +139,9 @@
   body
 }
 
-// Word pads the ascent of each At least line independently. Use the
-// measured Word face metrics for supported table lines, but leave automatic
-// reflow to the normal paragraph whenever any explicit line no longer fits.
-#let docx-at-least-lines(body, align-name, edges, target) = layout(region => {
+// Use Word face metrics for supported table lines. Retain the ordinary
+// flowing paragraph whenever an explicit line no longer fits its width.
+#let docx-explicit-lines(body, align-name, edges, target: none, factor: none) = layout(region => {
   let lines = ([],)
   let pieces = if body.func() == [].func() { body.children } else { (body,) }
   for piece in pieces {
@@ -152,10 +151,13 @@
   if lines.len() != edges.len() or lines.any(line => measure(line).width > region.width) {
     std.align(docx-align(align-name), body)
   } else {
-    stack(dir: ttb, spacing: 0pt, ..lines.zip(edges).map(((line, (asc, desc))) => {
-      std.align(docx-align(align-name), text(
-        top-edge: calc.max(asc, target - desc), bottom-edge: -desc, line,
-      ))
+    stack(dir: ttb, spacing: 0pt, ..lines.zip(edges).map(((line, edge)) => {
+      let (asc, desc) = (edge.at(0), edge.at(1))
+      // At least pads the top of the line. Multiple adds space below the
+      // baseline (including the last line), based on text, not drawing height.
+      let upper = if target != none { calc.max(asc, target - desc) } else { asc }
+      let lower = if factor != none { desc + (factor - 1) * edge.at(2) } else { desc }
+      std.align(docx-align(align-name), text(top-edge: upper, bottom-edge: -lower, line))
     }))
   }
 })
@@ -172,6 +174,7 @@
   line-spacing-rule: auto,
   word-line-metrics: none,
   word-at-least-edges: (),
+  word-multiple-edges: (),
   word-cell-start: false,
   left-indent: auto,
   right-indent: auto,
@@ -224,9 +227,12 @@
       #pad(left: left-value - hanging, right: right-value)[
         #let mode = if line-spacing-rule != auto { line-spacing-rule } else { spec.at("line-spacing-rule", default: none) }
         #let target = if line-spacing-pt != auto { line-spacing-pt } else { spec.at("line-spacing-pt", default: none) }
-        #if (word-at-least-edges.len() > 0 and mode == "at-least" and target != none and
-            not justify and first-value == 0pt and leading == auto and spec.at("leading", default: none) == none) {
-          docx-at-least-lines(content, align-name, word-at-least-edges, target)
+        #let factor = if line-spacing != auto { line-spacing } else { spec.at("line-spacing", default: none) }
+        #let use-edges = not justify and first-value == 0pt and leading == auto and spec.at("leading", default: none) == none
+        #if use-edges and word-at-least-edges.len() > 0 and mode == "at-least" and target != none {
+          docx-explicit-lines(content, align-name, word-at-least-edges, target: target)
+        } else if (use-edges and word-multiple-edges.len() > 0 and mode == "multiple" and factor != none and factor >= 1) {
+          docx-explicit-lines(content, align-name, word-multiple-edges, factor: factor)
         } else { std.align(docx-align(align-name), content) }
       ]
     ]

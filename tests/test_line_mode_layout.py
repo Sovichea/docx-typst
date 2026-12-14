@@ -67,3 +67,32 @@ def test_at_least_edges_are_used_only_when_lines_fit(tmp_path: Path):
     assert abs(actual["fit"] - 75) < 0.05
     assert actual["narrow"] == actual["fallback"]
     assert actual["changed"] == actual["normal"]
+
+def test_multiple_explicit_lines_apply_only_text_spacing(tmp_path: Path):
+    template = Path(__file__).resolve().parents[1] / "src/docx_typst/template.typ"
+    (tmp_path / "template.typ").write_bytes(template.read_bytes())
+    Image.new("RGB", (20, 32), "blue").save(tmp_path / "tall.png")
+    source = tmp_path / "main.typ"
+    source.write_text(
+        """#import "template.typ": *
+#let example = [Regular words that can wrap#linebreak()Second
+  #docx-inline-image("tall.png", width: 20pt, height: 32pt)#linebreak()Third]
+#let edges = ((10pt, 3pt, 13pt), (32pt, 7pt, 15pt), (10pt, 3pt, 13pt))
+#let p(k, edges) = docx-para(line-spacing-rule: "multiple", line-spacing: k,
+  word-multiple-edges: edges, before: 0pt, after: 0pt, example)
+#context metadata((
+  single: measure(p(1, edges), width: 225pt).height / 1pt,
+  double: measure(p(2, edges), width: 225pt).height / 1pt,
+  narrow: measure(p(2, edges), width: 80pt).height / 1pt,
+  fallback: measure(p(2, ()), width: 80pt).height / 1pt,
+  reduced: measure(p(0.8, edges), width: 225pt).height / 1pt,
+  reduced-fallback: measure(p(0.8, ()), width: 225pt).height / 1pt,
+))
+""",
+        encoding="utf8",
+    )
+    actual = json.loads(typst.query(str(source), "metadata", field="value", one=True))
+    assert abs(actual["single"] - 65) < 0.05
+    assert abs(actual["double"] - 106) < 0.05
+    assert actual["narrow"] == actual["fallback"]
+    assert actual["reduced"] == actual["reduced-fallback"]

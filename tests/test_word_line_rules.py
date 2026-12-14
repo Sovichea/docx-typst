@@ -101,3 +101,50 @@ def test_at_least_cell_edges_are_preview_only(tmp_path: Path, monkeypatch):
         doc = etree.fromstring(archive.read("word/document.xml"))
         assert doc.xpath("count(//w:tbl//w:drawing)", namespaces={"w": doc.nsmap["w"]}) == 1
     assert any(run.font.name == "Siemreap" for run in p.runs)
+
+def test_word_multiple_edges_preserve_editable_spacing_and_padding(tmp_path: Path, monkeypatch):
+    from PIL import Image
+    from docx.oxml.ns import qn
+    from docx_typst import text_bounds
+
+    monkeypatch.setattr(text_bounds, "word_table_line_metrics",
+                        lambda name, *_: (0.95, 0.27) if name == "Calibri" else None)
+    word = Document()
+    word.styles["Normal"].font.name = "Calibri"
+    image = tmp_path / "image.png"
+    Image.new("RGB", (20, 32), "blue").save(image)
+    table = word.add_table(rows=1, cols=2)
+    for i, value in enumerate((1.3, 0.8)):
+        cell = table.cell(0, i)
+        from docx.oxml import OxmlElement
+        mar = OxmlElement("w:tcMar")
+        bottom = OxmlElement("w:bottom")
+        bottom.set(qn("w:w"), "75")
+        bottom.set(qn("w:type"), "dxa")
+        mar.append(bottom)
+        cell._tc.get_or_add_tcPr().append(mar)
+        p = cell.paragraphs[0]
+        p.paragraph_format.line_spacing = value
+        p.add_run("Top").add_break()
+        p.add_run("Middle")
+        p.add_run().add_picture(str(image), width=Pt(20), height=Pt(32))
+        p.add_run().add_break()
+        p.add_run("Bottom")
+    source = tmp_path / "source.docx"
+    word.save(source)
+    docx_to_typst(source, tmp_path / "typst")
+    entry = tmp_path / "typst/main.typ"
+    text = entry.read_text(encoding="utf8")
+    assert text.count("word-multiple-edges:") == 1
+    assert "(32.000000pt, 2.970000pt, 13.420000pt)" in text
+    result = tmp_path / "export.docx"
+    typst_to_docx(entry, result, strict=True)
+    exported = Document(result)
+    for i, count in enumerate(("312", "192")):
+        cell = exported.tables[0].cell(0, i)
+        spacing = cell.paragraphs[0]._p.pPr.find(qn("w:spacing"))
+        assert spacing.get(qn("w:lineRule")) == "auto"
+        assert spacing.get(qn("w:line")) == count
+        assert cell.paragraphs[0].text.count("\n") == 2
+        bottom = cell._tc.tcPr.find(qn("w:tcMar")).find(qn("w:bottom"))
+        assert bottom.get(qn("w:w")) == "75"

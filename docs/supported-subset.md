@@ -297,15 +297,19 @@ takes a multiplier in `line-spacing`. Re-export retains Word's distinct `exact`,
 Exact lays out a fixed text frame and lets a tall inline image keep its full
 painted dimensions without increasing line pitch. At least and Multiple allow
 naturally taller text or inline objects to increase the line box. The base-font
-leading is translated to Typst's line-edge model. For Word table paragraphs
-using At least with explicit line breaks and supported fonts, the generated
-preview can use each line's font ascent, descent, and inline image height.
-For non-Latin runs this requires an explicit `--render-font` mapping to the
-face that Word actually rendered. The physical minimum stays in the structured
-source and is restored on DOCX export. If a line wraps or the break count changes,
-the preview uses Typst's flowing layout. Font, size, or image edits may require
-removing the generated `word-at-least-edges` hint or regenerating it from
-Word. The hint does not model Word clipping or general soft-wrapped baselines.
+leading is translated to Typst's line-edge model. For supported table
+paragraphs with explicit line breaks, the preview uses each line's font
+ascent, descent, and inline image height. At least puts any minimum-height
+slack above the baseline. Multiple at or above single spacing adds text-based
+slack below the baseline, including after the last line; inline pictures do not
+multiply that slack. For non-Latin runs this requires an explicit
+`--render-font` mapping to the face that Word actually rendered. The original
+rule and value remain editable and are restored on DOCX export, with no
+change to the authored cell margins. Below-single spacing, wrapped lines,
+or edits that change the break count continue to use the flowing preview.
+Font, size, or image edits may require removing the generated
+`word-at-least-edges` or `word-multiple-edges` hint or regenerating it
+from Word. These hints do not model Word clipping or soft-wrapped baselines.
 Review tight cells and mixed-script paragraphs in the rendered document.
 
 New source snapshots include the rule so a Word-only rule change is not ignored
