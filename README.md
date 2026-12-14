@@ -238,3 +238,22 @@ Open an [issue](https://github.com/Sovichea/docx-typst/issues) for questions or 
 ## License
 
 MIT. See [LICENSE](https://github.com/Sovichea/docx-typst/blob/main/LICENSE).
+
+### Optional font embedding (Typst to Word)
+
+Use `typst-to-docx main.typ --output quotation.docx --embed-fonts`
+(or `docx-typst to-docx` with the same options) to embed full installed static
+TrueType faces that permit editable embedding. The conversion report lists the
+families and faces embedded, and any requested family it could not embed.
+Font collections, variable fonts and preview-only/restricted fonts are not
+embedded by this option. Without the flag, the existing script-font behavior is unchanged.
+
+### Optional font extraction (Word to Typst)
+
+Run `docx-to-typst quotation.docx --output restored --extract-fonts`
+(or `docx-typst to-typst` with the same options). Whole editable faces are
+saved under `restored/assets/fonts`; review the report for restricted,
+subsetted, malformed, or otherwise skipped entries. No fonts are installed
+system-wide. Compile from inside the restored project with
+`typst compile --font-path assets/fonts main.typ`. Keep font assets private
+unless their license separately permits distribution.

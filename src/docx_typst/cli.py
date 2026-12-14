@@ -62,6 +62,8 @@ def main() -> None:
     to_typst.add_argument("input_docx", type=Path)
     to_typst.add_argument("--output", type=Path, default=Path("typst-output"))
     to_typst.add_argument("--strict", action="store_true")
+    to_typst.add_argument("--extract-fonts", action="store_true",
+                          help="extract eligible embedded fonts to project-local assets/fonts")
     to_typst.add_argument("--reconstruct", action="store_true", help="rebuild from Word instead of restoring unchanged packaged source")
 
     to_docx = commands.add_parser("to-docx", help="convert Typst to DOCX")
@@ -69,6 +71,7 @@ def main() -> None:
     to_docx.add_argument("--output", type=Path, default=Path("converted.docx"))
     to_docx.add_argument("--reference", type=Path)
     to_docx.add_argument("--strict", action="store_true")
+    to_docx.add_argument("--embed-fonts", action="store_true", help="embed available fonts licensed for editable reuse")
 
     args = parser.parse_args()
     if args.command == "module":
@@ -95,7 +98,8 @@ def main() -> None:
         return
     if args.command == "to-typst":
         report = convert_to_typst(
-            args.input_docx, args.output, strict=args.strict, restore_source=not args.reconstruct
+            args.input_docx, args.output, strict=args.strict, restore_source=not args.reconstruct,
+            extract_fonts=args.extract_fonts,
         )
         print(f"Created {args.output / 'main.typ'} ({report['status']})")
         return
@@ -104,6 +108,7 @@ def main() -> None:
         args.output,
         reference=args.reference,
         strict=args.strict,
+        embed_fonts=args.embed_fonts,
     )
     print(f"Created {args.output} ({report['status']})")
 

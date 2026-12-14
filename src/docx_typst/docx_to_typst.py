@@ -14,6 +14,7 @@ from .docx_media import MediaMixin
 from .docx_paragraphs import ParagraphMixin
 from .docx_reader import BaseDocxReader
 from .docx_tables import TableMixin
+from .font_extraction import extract_embedded_fonts
 from .typst_render import render_document
 
 
@@ -30,6 +31,7 @@ def convert(
     keep_empty: bool = True,
     strict: bool = False,
     restore_source: bool = True,
+    extract_fonts: bool = False,
 ) -> dict[str, Any]:
     source_path = Path(source)
     output_path = Path(output)
@@ -61,6 +63,11 @@ def convert(
     if original is None:
         shutil.copyfile(template_source, template_target)
 
+    fonts = extract_embedded_fonts(reader.docx, output_path) if extract_fonts else []
+    if extract_fonts:
+        reader.counts["fonts_extracted"] = sum(font["outcome"] == "extracted" for font in fonts)
+        reader.counts["fonts_skipped"] = sum(font["outcome"] == "skipped" for font in fonts)
+
     manifest = {
         "source_restoration": "exact" if original is not None else "reconstructed",
         "source_file": source_path.name,
@@ -87,6 +94,8 @@ def convert(
             name: spec.spec() for name, spec in sorted(document.styles.items())
         },
     }
+    if extract_fonts:
+        manifest["embedded_fonts"] = fonts
     (output_path / "asset_manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -107,6 +116,10 @@ def convert(
         "diagnostics": [item.as_dict() for item in document.diagnostics],
         "styles": sorted(document.styles),
     }
+    if extract_fonts:
+        report["embedded_fonts"] = fonts
+        if reader.counts["fonts_skipped"]:
+            report["status"] = "completed_with_warnings"
     (output_path / "conversion_report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -133,6 +146,8 @@ def main() -> None:
         type=Path,
         help="optional Typst template to copy instead of the bundled one",
     )
+    parser.add_argument("--extract-fonts", action="store_true",
+                        help="extract eligible embedded fonts to project-local assets/fonts")
     parser.add_argument("--no-media", action="store_true", help="do not extract images")
     parser.add_argument(
         "--drop-empty",
@@ -152,6 +167,7 @@ def main() -> None:
         keep_empty=not args.drop_empty,
         strict=args.strict,
         restore_source=not args.reconstruct,
+        extract_fonts=args.extract_fonts,
     )
     counts = report["counts"]
     print(
@@ -160,7 +176,8 @@ def main() -> None:
         f"paragraphs={counts.get('paragraphs', 0)}",
         f"tables={counts.get('tables', 0)}",
         f"images={counts.get('images', 0)}",
-        f"warnings={len(report['diagnostics'])}",
+        f"warnings={len(report['diagnostics']) + counts.get('fonts_skipped', 0)}",
+        *([f"fonts={counts['fonts_extracted']}"] if args.extract_fonts else []),
     )
 
 

@@ -73,11 +73,14 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         *,
         base: Path,
         reference: Path | None = None,
+        embed_fonts: bool = False,
     ):
         self.model = document
         self.output = output
         self.base = base
         self.reference = reference
+        self.embed_fonts = embed_fonts
+        self.font_report: dict[str, Any] | None = None
         self.doc = load_docx(reference) if reference else load_docx()
         self.counts: dict[str, int] = {}
         self._pending_space = 0.0
@@ -114,8 +117,23 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         from .source_preservation import attach_sources
         attach_sources(self)
         self.output.parent.mkdir(parents=True, exist_ok=True)
-        from .font_embedding import embed_script_fonts
-        embed_script_fonts(self.doc, getattr(self, "_script_fonts", set()))
+        from .font_embedding import embed_document_fonts, embed_script_fonts
+        if self.embed_fonts:
+            families = {self.model.default_font} | getattr(self, "_script_fonts", set())
+            parts = [self.doc.element]
+            parts.extend(part.element for part in self.doc.part.related_parts.values()
+                         if hasattr(part, "element") and part.partname.startswith(("/word/header", "/word/footer")))
+            for name in self.model.styles:
+                try:
+                    parts.append(self.doc.styles[canonical_style_name(name) or name].element)
+                except KeyError:
+                    pass
+            for part in parts:
+                for node in part.iter(qn("w:rFonts")):
+                    families.update(node.get(qn("w:" + key)) for key in ("ascii", "hAnsi", "cs", "eastAsia"))
+            self.font_report = embed_document_fonts(self.doc, {name for name in families if name})
+        else:
+            embed_script_fonts(self.doc, getattr(self, "_script_fonts", set()))
         self.doc.save(self.output)
         return self.model
 

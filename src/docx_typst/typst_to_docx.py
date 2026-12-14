@@ -21,6 +21,7 @@ def convert(
     *,
     reference: str | Path | None = None,
     strict: bool = False,
+    embed_fonts: bool = False,
 ) -> dict[str, Any]:
     source = Path(main_typ)
     if not source.is_file():
@@ -42,6 +43,7 @@ def convert(
         output_path,
         base=source.parent,
         reference=Path(reference) if reference else None,
+        embed_fonts=embed_fonts,
     )
     writer.source_text = source.read_text(encoding="utf-8")
     writer.write()
@@ -69,6 +71,8 @@ def convert(
         "styles": sorted(document.styles),
         "computed_values": sorted(computed_values),
     }
+    if writer.font_report is not None:
+        report["font_embedding"] = writer.font_report
     report_path = output_path.parent / "conversion_report.json"
     report_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -99,12 +103,14 @@ def main() -> None:
     parser.add_argument(
         "--strict", action="store_true", help="fail when unsupported content is found"
     )
+    parser.add_argument("--embed-fonts", action="store_true", help="embed available fonts licensed for editable reuse")
     args = parser.parse_args()
     report = convert(
         args.main_typ,
         args.output,
         reference=args.reference,
         strict=args.strict,
+        embed_fonts=args.embed_fonts,
     )
     counts = report["counts"]
     print(
