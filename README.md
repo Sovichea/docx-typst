@@ -65,7 +65,22 @@ typst-to-docx "my-document/main.typ" --output "my-document.docx" --strict
 
 Edit `main.typ` and keep the generated module and any assets. Export again
 after changes; a new export does not incorporate edits made only in Word.
+`init` writes `AGENTS.md` and starts a local Git repository by default, without
+making a commit or adding a remote. Install Git, or pass `--no-git` to skip
+repository setup when you already track the project elsewhere.
 Use `docx-typst module --output docx-typst.typ` if you only need the helper module.
+
+### Ask an AI agent to adapt an existing Typst project
+
+Give the agent your `.typ` entry point and its project folder, then ask:
+
+> Use `typst-docx-adapt` and follow the agentic document workflow. Adapt this
+> project into structured Typst for editable Word export. Preserve the original
+> source. Run strict export and verify the result in Word.
+
+The [agent instructions](docs/agentic-document-workflow.md#adapt-existing-typst-for-editable-word)
+cover restructuring, what to keep editable, and verification. The exporter
+does not automatically restructure arbitrary Typst source.
 
 ### Try the example inspection report
 

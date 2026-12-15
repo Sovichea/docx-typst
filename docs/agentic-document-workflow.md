@@ -10,6 +10,37 @@ Preserve its fonts, weights, sizes, colors, margins, headings, paragraph spacing
 
 Keep text and native artwork at their source locations. Reuse the existing template helpers. Commit incremental, coherent changes with no more than 500 additions and deletions combined per commit.
 
+## Adapt existing Typst for editable Word
+
+1. **Find the source of truth.** Read the entry point, imported modules, style
+   rules, assets and any reference output. Load `typst-docx-adapt` if installed.
+   Work on a copy or separate branch so the original remains recoverable. Don't
+   replace the source with a reconstruction from its PDF.
+2. **Prepare a structured entry point.** Reuse the project's compatible
+   helper module or generate it with `docx-typst module --output docx-typst.typ`
+   and import it from the adapted entry point. Keep relative asset paths valid.
+   Preserve the wording, data, section order and reading order. Use supported
+   headings, paragraphs, lists, tables and image calls for editable content.
+   Resolve layout-relevant defaults explicitly: fonts, page size and margins,
+   paragraph spacing, alignment, table padding, and image sizes.
+3. **Replace unsupported constructs deliberately.** Unroll dynamic text and
+   table generation into literal content, or use `docx-eval` for calculations
+   whose supported results must remain editable. Rebuild absolute placement of
+   editable body content with flow layout, alignment or tables. Keep artwork
+   that must stay static in `docx-static` or an explicit image; don't rasterize
+   headings, tables, or body text to get a clean diagnostic report.
+4. **Verify at the delivery boundary.** Run
+   `typst-to-docx adapted/main.typ --strict --output review.docx` and inspect
+   `conversion_report.json`. Compare headings, text, tables, figures, links,
+   and layout with the source or agreed reference. Open the DOCX in Word (or
+   the agreed target), inspect spacing and placement, and export any delivery
+   PDF from that DOCX. Let Word reflow; don't force matching page breaks.
+5. **Report the result.** Identify the adapted source and verified deliverables,
+   what remains editable, and any deliberate or unavoidable differences. Do not
+   embed the source in a delivery DOCX; `--embed-source` is for explicitly
+   requested internal archives. If rendering or a fidelity check could not be
+   performed, say so.
+
 ## Recommended loop
 
 ```console
