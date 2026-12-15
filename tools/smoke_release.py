@@ -1,11 +1,13 @@
 """Exercise a wheel installation from outside the source tree (no test extras)."""
 from importlib import metadata
+import json
 from pathlib import Path
 import os
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 import docx_typst
 from docx import Document
@@ -48,13 +50,26 @@ def main():
         assert doc.paragraphs[0].text == "Total 300"
         assert doc.tables[0].cell(0, 1).text == "300"
         assert source.read_bytes() == authored
+        with ZipFile(output) as package:
+            assert not any(name.startswith("docxTypst/") for name in package.namelist())
+            assert b"docxTypst/" not in package.read("word/_rels/document.xml.rels")
+        reconstructed = directory / "reconstructed"
+        run("docx-to-typst", output, "--output", reconstructed)
+        reconstructed_report = json.loads((reconstructed / "conversion_report.json").read_text(encoding="utf-8"))
+        assert reconstructed_report["source_restoration"] == "reconstructed"
+        typst.compile(str(reconstructed / "main.typ"))
+
+        # Exact source recovery remains available for explicitly marked archives.
+        archive = directory / "internal-archive.docx"
+        run("typst-to-docx", source, "--output", archive, "--strict", "--embed-source")
+        with ZipFile(archive) as package:
+            assert "docxTypst/source.json" in package.namelist()
         restored = directory / "restored"
-        run("docx-to-typst", output, "--output", restored)
+        run("docx-to-typst", archive, "--output", restored)
         assert (restored / "main.typ").read_bytes() == authored
         assert (restored / "docx-typst.typ").read_bytes() == (project / "docx-typst.typ").read_bytes()
         typst.compile(str(restored / "main.typ"))
-        # Also exercise the Word reader rather than only source restoration.
-        run("docx-to-typst", output, "--output", directory / "reconstructed", "--reconstruct")
+        run("docx-to-typst", archive, "--output", directory / "forced-reconstruction", "--reconstruct")
     print(f"Installed wheel {docx_typst.__version__}: CLIs, starter, calculations, and roundtrip passed")
 
 
