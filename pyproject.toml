@@ -58,7 +58,7 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-docx_typst = ["template.typ", "templates/*.typ", "templates/assets/*"]
+docx_typst = ["template.typ", "templates/*.typ", "templates/AGENTS.md", "templates/assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
