@@ -1,0 +1,7 @@
+docx-typst.typ
+*.docx
+*.pdf
+conversion_report.json
+/reconstructed/
+/restored/
+/assets/static/

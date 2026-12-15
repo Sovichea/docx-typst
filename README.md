@@ -99,6 +99,9 @@ a PDF exported by Word, not a Typst render. To check the reverse path, run
 
 ![Word-exported PDF preview of the fictional inspection report](docs/images/example-report.png)
 
+For a fuller example with an estimate, linked appendix, drawings and a
+landscape register, see the [Northbank pump station assessment](examples/northbank-pump-station/README.md).
+
 ## Reports, delivery, and source recovery
 
 - Use `--strict` to fail on detected unsupported content rather than accept

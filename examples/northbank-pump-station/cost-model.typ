@@ -1,0 +1,12 @@
+#let pump_pkg = 19500
+#let electrical = 6800
+#let commissioning = 4200
+#let base = pump_pkg + electrical + commissioning
+#let contingency = base * 0.15
+#let total = base + contingency
+#let savings_kwh = 1.8 * 2200
+#let savings_value = savings_kwh * 0.18
+#let savings_cents = calc.round(savings_value * 100)
+#let savings_integer = calc.floor(savings_cents / 100)
+#let savings_decimal = calc.rem(savings_cents, 100)
+#let savings_display = str(savings_integer) + "." + (if savings_decimal < 10 { "0" } else { "" }) + str(savings_decimal)
