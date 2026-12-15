@@ -1,88 +1,122 @@
 # docx-typst
 
-`docx-typst` is a bidirectional document conversion tool. It converts Word (`.docx`) documents into editable Typst projects and exports a documented Typst subset, including explicit calculated results, back to editable Word documents.
+Convert Word (`.docx`) to an editable Typst project, or export a supported
+Typst document to editable Word. Supported text, headings, lists, and tables
+become native Word content. Static artwork is inserted as an image.
 
-It is designed for **file-based document workflows**, including AI-agent and version-control workflows. A document can be read and revised as readable Typst source, compiled to PDF for review, and exported to DOCX without a live Word session. Supported text, styles, lists, tables, images, headers, footers, and page setup remain editable. Conversion reports identify content that is approximated, flattened, or unsupported.
-
-`docx-typst` is alpha software for the documented subset. Editable conversion does not guarantee the same line breaks, pagination, or visual layout in Word and Typst. Check `conversion_report.json` and compare the rendered output with the source before delivery.
-
-- [Supported subset](https://github.com/Sovichea/docx-typst/blob/main/docs/supported-subset.md)
-- [Agentic document workflow](https://github.com/Sovichea/docx-typst/blob/main/docs/agentic-document-workflow.md)
-
-## Agent skills
-
-- [`typst-docx-adapt`](https://github.com/Sovichea/docx-typst/blob/main/skills/typst-docx-adapt/SKILL.md): adapt an existing Typst project for editable Word export while preserving its design.
-- [`typst-docx-author`](https://github.com/Sovichea/docx-typst/blob/main/skills/typst-docx-author/SKILL.md): author a new Typst document with DOCX-compatible constructs from the start.
-
-Copy either skill directory into your agent's skills directory, including its references and UI metadata. In Codex, invoke `$typst-docx-adapt` or `$typst-docx-author`.
+This is alpha software. Both directions cover a [documented subset](docs/supported-subset.md),
+not every Word feature or arbitrary Typst program. Review the conversion report
+and the output in the application you will use to deliver it.
 
 ## Install
 
-Python 3.10 through 3.13 is supported.
+Use Python 3.10–3.13. Microsoft Word and the Typst CLI are not required for
+conversion. Install the [Typst CLI](https://typst.app/) separately if you want
+a Typst-generated PDF preview.
 
 ```console
 python -m pip install docx-typst
 ```
 
-For unreleased changes on `main`, clone this repository and run `python -m pip install -e .` from the checkout. The PyPI release may lag behind `main`.
-
-The Python package performs conversion and installs `typst` (typst-py), which rasterizes `docx-static` content during export. Install the [Typst CLI](https://typst.app/) separately only to compile generated projects to PDF from the command line. SVG-to-DOCX export needs Cairo native libraries through `cairosvg`; install the optional extra when needed:
+For SVG export to Word, install the `svg` extra and the native Cairo libraries
+required by CairoSVG:
 
 ```console
 python -m pip install "docx-typst[svg]"
 ```
 
-EMF/WMF rendering uses Inkscape when available, or the packaged Windows PowerShell/GDI+ path on Windows. Without a renderer the original asset is preserved and the conversion report records a warning.
+For changes not yet released on PyPI, clone this repository and run
+`python -m pip install -e .` from the checkout.
 
-## Word to Typst
+## Quick start
 
-```console
-docx-to-typst report.docx --output report-typst
-typst compile report-typst/main.typ report.pdf
-```
-
-The generated project contains:
-
-```text
-report-typst/
-  main.typ
-  template.typ
-  asset_manifest.json
-  conversion_report.json
-  assets/media/
-```
-
-`main.typ` uses semantic constructs such as `docx-heading`, `docx-para`, `docx-item`, `docx-image`, and `docx-table`. Paragraph style names and effective formatting are stored in a generated `docx-styles` table, so the source stays readable while the reverse converter can recreate Word styles.
-
-Useful options:
+### Convert a Word document to Typst
 
 ```console
-docx-to-typst report.docx --output report-typst --no-media
-docx-to-typst report.docx --output report-typst --drop-empty
-docx-to-typst report.docx --output report-typst --strict
-docx-to-typst report.docx --output rebuilt --reconstruct
+docx-to-typst "report.docx" --output "report-typst" --strict
 ```
 
-Use `--reconstruct` to test the actual DOCX import instead of restoring an embedded Typst source package. To preview a known font substitution, pass `--render-font "Word Family=Typst Family"`. This changes the Typst preview without rewriting the Word font declaration on re-export. See the supported subset for complex-script and font-spacing limits.
-
-## Typst to Word
+Open `report-typst/main.typ`. Keep the generated helper module and extracted
+assets alongside it; the project uses relative paths. Read
+`report-typst/conversion_report.json` for skipped or approximated content.
+To preview the project with the optional Typst CLI:
 
 ```console
-typst-to-docx report-typst/main.typ --output report-roundtrip.docx --strict
+typst compile "report-typst/main.typ" "report-typst/preview.pdf"
 ```
 
-The reverse converter reads the documented static subset. Unannotated arbitrary Typst programs, dynamic expressions, loops, and user-defined macros are not evaluated. Wrap supported calculated results in `docx-eval` to evaluate them with Typst during export. It writes `conversion_report.json` next to the output. Pass `--reference template.docx` to reuse an existing document's theme and styles, and `--strict` to reject detected unsupported or lossy exports instead of publishing the candidate. The diagnostic report is still written.
-
-The default DOCX is a delivery file: it contains the visible Word document, not the original Typst project, source comments, or source-only dependencies. Keep those files separately in the project repository. Use --embed-source only when deliberately making an internal archival copy, not a document you intend to share. Consult the source_embedded field in the conversion report.
-
-A typical edit-and-export loop:
+### Export a Typst document to Word
 
 ```console
-docx-to-typst source.docx --output working
-# Edit working/main.typ or replace assets.
-typst compile working/main.typ working/preview.pdf
-typst-to-docx working/main.typ --output revised.docx
+typst-to-docx "report-typst/main.typ" --output "revised-report.docx" --strict
 ```
+
+Open the result in Word, check the layout, and make any final Word-only edits.
+If you need a PDF that matches the delivered DOCX, export it from that same
+document in Word. A Typst preview shows Typst's layout, not Word's; line
+wrapping and pagination can differ.
+
+### Start without an existing Word document
+
+```console
+docx-typst init "my-document"
+typst-to-docx "my-document/main.typ" --output "my-document.docx" --strict
+```
+
+Edit `main.typ` and keep the generated module and any assets. Export again
+after changes; a new export does not incorporate edits made only in Word.
+Use `docx-typst module --output docx-typst.typ` if you only need the helper module.
+
+### Try the example inspection report
+
+From a clone of this repository, export the fictional
+[inspection report](examples/inspection-report/main.typ) to an editable DOCX:
+
+```console
+typst-to-docx examples/inspection-report/main.typ --strict --output inspection-report.docx
+```
+
+![Captured CLI output from both strict conversions](docs/images/example-conversion.png)
+
+Open the DOCX in Word to edit the report. The preview below is cropped from
+a PDF exported by Word, not a Typst render. To check the reverse path, run
+\`docx-to-typst inspection-report.docx --output reconstructed --strict\`.
+
+![Word-exported PDF preview of the fictional inspection report](docs/images/example-report.png)
+
+## Reports, delivery, and source recovery
+
+- Use `--strict` to fail on detected unsupported content rather than accept
+  a partial result. Read `conversion_report.json` in the import output directory
+  or next to the DOCX export. Strict export does not replace an existing DOCX
+  with a rejected candidate. A successful strict run does not prove visual fidelity.
+- **For delivery:** use the default DOCX export. It omits the embedded Typst
+  project, including source comments and source-only assets. Word content and
+  images used by the document remain. Keep your source project in its own folder or repository.
+- **For internal archiving:** add `--embed-source` only when you deliberately want
+  to include the source project and its local dependencies inside the DOCX.
+  An unchanged archival document can restore the original Typst source on import.
+  Use `--reconstruct` to read the editable Word document instead, even when an
+  embedded source package exists.
+
+```console
+typst-to-docx "report-typst/main.typ" --output "archive.docx" --strict --embed-source
+docx-to-typst "archive.docx" --output "restored"
+docx-to-typst "archive.docx" --output "reconstructed" --reconstruct
+```
+
+Run `docx-to-typst --help` or `typst-to-docx --help` for all options.
+For example, `--reference template.docx` reuses a Word theme and styles on
+export, and `--render-font "Word Family=Typst Family"` maps the preview font on
+import without changing the font declared for Word. The same commands are
+available as `docx-typst to-typst` and `docx-typst to-docx`.
+
+## Authoring options
+
+The exporter supports literal text, styles, and tables as well as the helpers
+below. It does not evaluate arbitrary functions or layouts. See the
+[authoring workflow](docs/agentic-document-workflow.md) for structured editing,
+layout checks, and conversion examples.
 
 ### Calculations and source roundtrip
 
@@ -143,7 +177,7 @@ Use `docx-canvas` for a bounded page layout and `docx-position` for editable tex
 
 Use a zero-margin page without a header or footer for a full-page cover. Source order controls layer order. Put artwork in `docx-static` and text in `docx-position` to keep the text editable in Word.
 
-Internal archives made with --embed-source retain native static/canvas source and local file dependencies in a related package part. Reimport restores the drawing code, including after Word opens and saves the document. Default delivery documents retain only the rendered artwork and editable Word content, not the original drawing code. Exact full-source restoration applies to unchanged exports; edits to supported Word content or layout trigger reconstruction instead of silently restoring stale source. Arbitrary shape edits remain outside the supported subset.
+Internal archives made with `--embed-source` retain native static/canvas source and local file dependencies in a related package part. Reimport restores the drawing code, including after Word opens and saves the document. Default delivery documents retain only the rendered artwork and editable Word content, not the original drawing code. Exact full-source restoration applies to unchanged exports; edits to supported Word content or layout trigger reconstruction instead of silently restoring stale source. Arbitrary shape edits remain outside the supported subset.
 
 Use `docx-panel` for a shaded callout that should stay editable:
 
@@ -155,27 +189,6 @@ Use `docx-panel` for a shaded callout that should stay editable:
 ```
 
 In Typst it is a native block. In Word it becomes a single-cell shaded table, so the text, emphasis, and line breaks remain editable. The rendered body uses imports and assets resolved from the source file's directory. If rendering fails, the diagnostic is recorded in `conversion_report.json` and the body is exported as editable fallback content instead.
-
-## Start a Typst document
-
-```console
-docx-typst init my-document
-typst compile my-document/main.typ my-document/preview.pdf
-typst-to-docx my-document/main.typ --output my-document.docx
-```
-
-The starter includes a helper module, an authoring example, and an SVG asset. To write only the helper module:
-
-```console
-docx-typst module --output docx-typst.typ
-```
-
-Shortcut commands are also available:
-
-```console
-docx-typst to-typst document.docx --output document-typst
-docx-typst to-docx document-typst/main.typ --output document.docx
-```
 
 ## Supported subset
 
@@ -233,6 +246,17 @@ backward = typst_to_docx("report-typst/main.typ", "report-roundtrip.docx")
 
 ## Fonts
 
+### Inline code and raw text
+
+Use `#show raw: set text(font: "Cascadia Mono")` to select a Word font for
+inline code, filenames, and raw blocks. For a structured document, put the
+rule after the document wrapper and before the affected content. A list of
+families selects the first one installed on the conversion machine; when none
+is available, the exporter writes Consolas. Raw text stays editable, including
+when wrapped in a supported `#highlight`. The recipient still needs the
+selected font installed unless an eligible face was embedded.
+
+
 ### Optional font embedding (Typst to Word)
 
 Use `typst-to-docx main.typ --output quotation.docx --embed-fonts`
@@ -257,6 +281,15 @@ subsetted, malformed, or otherwise skipped entries. No fonts are installed
 system-wide. Compile from inside the restored project with
 `typst compile --font-path assets/fonts main.typ`. Keep font assets private
 unless their license separately permits distribution.
+
+## Agent skills
+
+- [`typst-docx-adapt`](skills/typst-docx-adapt/SKILL.md): adapt an existing Typst project for editable Word export.
+- [`typst-docx-author`](skills/typst-docx-author/SKILL.md): author a new document using DOCX-compatible constructs.
+
+Copy the entire skill directory, including its references and UI metadata,
+into your agent's skills directory. In Codex, invoke `$typst-docx-adapt` or
+`$typst-docx-author`.
 
 ## Development
 
