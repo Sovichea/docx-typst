@@ -80,7 +80,7 @@ typst-to-docx examples/inspection-report/main.typ --strict --output inspection-r
 
 Open the DOCX in Word to edit the report. The preview below is cropped from
 a PDF exported by Word, not a Typst render. To check the reverse path, run
-\`docx-to-typst inspection-report.docx --output reconstructed --strict\`.
+`docx-to-typst inspection-report.docx --output reconstructed --strict`.
 
 ![Word-exported PDF preview of the fictional inspection report](docs/images/example-report.png)
 
