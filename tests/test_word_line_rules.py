@@ -49,7 +49,7 @@ def test_rule_edit_invalidates_native_source_restoration(tmp_path: Path):
     source = tmp_path / "main.typ"
     source.write_text('#docx-para(line-spacing-rule: "exact", line-spacing-pt: 16.35pt)[Text]')
     output = tmp_path / "export.docx"
-    typst_to_docx(source, output, strict=True)
+    typst_to_docx(source, output, strict=True, embed_source=True)
     untouched = tmp_path / "untouched"
     assert docx_to_typst(output, untouched)["source_restoration"] == "exact"
     assert (untouched / "main.typ").read_bytes() == source.read_bytes()

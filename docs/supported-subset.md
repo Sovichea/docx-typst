@@ -187,7 +187,7 @@ strings. Unsupported opaque formatting fails explicitly rather than exporting
 Typst syntax as content. Unannotated arbitrary programs are not evaluated.
 
 Keep inputs, formulas, and imported calculation helpers in the authored source.
-Word receives editable static values; unchanged exports retain the original
+Word receives editable static values; only internal --embed-source archives retain the original
 formulas and local dependencies for guarded source restoration. Editing values
 in Word does not recalculate the Typst program or update its inputs.
 
@@ -205,12 +205,12 @@ updates retain their surrounding font, size, and color.
 
 ## Guarded native source restoration
 
-New Typst-to-DOCX exports include the original entrypoint and local dependencies.
+Only exports made with --embed-source include the original entrypoint and local dependencies. Default delivery exports omit the recovery package.
 An unchanged DOCX, including supported Word-save normalization, re-imports to the
 original source bytes. The report records `source_restoration: "exact"`.
 Edits to Word content or supported layout trigger semantic reconstruction with
 `source_restoration: "reconstructed"` and a diagnostic instead of restoring stale
-source. Older exports without snapshots use reconstruction. Use `--reconstruct`
+source. Delivery exports and older files without snapshots use reconstruction. Use `--reconstruct`
 to force the Word reader, or `restore_source=False` in the Python API.
 Reconstruction preserves common asymmetric table borders, per-cell margins, and
 inherited inline-image alignment. It remains subject to the supported subset.

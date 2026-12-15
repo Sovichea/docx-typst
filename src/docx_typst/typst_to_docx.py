@@ -25,6 +25,7 @@ def convert(
     reference: str | Path | None = None,
     strict: bool = False,
     embed_fonts: bool = False,
+    embed_source: bool = False,
 ) -> dict[str, Any]:
     source = Path(main_typ)
     if not source.is_file():
@@ -57,8 +58,10 @@ def convert(
             reference=Path(reference) if reference else None,
             embed_fonts=embed_fonts,
             word_origin=word_origin,
+            embed_source=embed_source,
         )
-        writer.source_text = original_text
+        if embed_source:
+            writer.source_text = original_text
         writer.write()
 
         status = "completed"
@@ -80,6 +83,7 @@ def convert(
             "generator": f"docx-typst {__version__}",
             "status": "rejected" if blocked else status,
             "font_embedding_policy": writer.font_embedding_policy,
+            "source_embedded": embed_source,
             "counts": counts,
             "page": document.page.as_dict(),
             "diagnostics": [item.as_dict() for item in document.diagnostics],
@@ -121,6 +125,8 @@ def main() -> None:
         "--strict", action="store_true", help="fail when unsupported content is found"
     )
     parser.add_argument("--embed-fonts", action="store_true", help="embed available fonts licensed for editable reuse")
+    parser.add_argument("--embed-source", action="store_true",
+                        help="include original Typst source and dependencies for internal archival recovery")
     args = parser.parse_args()
     report = convert(
         args.main_typ,
@@ -128,6 +134,7 @@ def main() -> None:
         reference=args.reference,
         strict=args.strict,
         embed_fonts=args.embed_fonts,
+        embed_source=args.embed_source,
     )
     counts = report["counts"]
     print(
