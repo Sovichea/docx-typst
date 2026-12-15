@@ -24,7 +24,7 @@ def main():
     assert actual == expected, f"expected only {expected}, found {actual}"
     with zipfile.ZipFile(directory / f"docx_typst-{version}-py3-none-any.whl") as wheel:
         for source in (ROOT / "src/docx_typst").rglob("*"):
-            if source.is_file() and source.suffix in {".py", ".typ", ".svg"}:
+            if source.is_file() and source.suffix in {".py", ".typ", ".svg", ".md"}:
                 name = source.relative_to(ROOT / "src").as_posix()
                 assert wheel.read(name) == source.read_bytes(), f"missing/stale wheel resource: {name}"
         metadata = BytesParser().parsebytes(wheel.read(f"docx_typst-{version}.dist-info/METADATA"))
@@ -35,10 +35,18 @@ def main():
         for command in ("docx-typst", "docx-to-typst", "typst-to-docx", "docx-typst-validate"):
             assert command + " = " in entries, f"missing CLI: {command}"
     with tarfile.open(directory / f"docx_typst-{version}.tar.gz") as archive:
-        required = [ROOT / name for name in ("README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml")]
+        required = [ROOT / name for name in ("README.md", "LICENSE", "CHANGELOG.md", "AGENTS.md", "pyproject.toml")]
+        required.extend(ROOT / name for name in (
+            "examples/inspection-report/main.typ",
+            "examples/northbank-pump-station/.gitignore",
+            "examples/northbank-pump-station/README.md",
+            "examples/northbank-pump-station/main.typ",
+            "examples/northbank-pump-station/cost-model.typ",
+            "examples/northbank-pump-station/assets/station-flow.svg",
+        ))
         for folder in ("docs", "skills", "tools", "tests", "src/docx_typst"):
             required.extend(p for p in (ROOT / folder).rglob("*")
-                            if p.is_file() and p.suffix in {".md", ".yaml", ".py", ".typ", ".svg"})
+                            if p.is_file() and p.suffix in {".md", ".yaml", ".py", ".typ", ".svg", ".png"})
         for source in required:
             name = f"docx_typst-{version}/" + source.relative_to(ROOT).as_posix()
             assert archive.extractfile(name).read() == source.read_bytes(), f"missing/stale source file: {name}"

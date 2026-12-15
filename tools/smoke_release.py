@@ -34,6 +34,11 @@ def main():
         project = directory / "project"
         run("docx-typst", "init", project)
         assert (project / "assets/docx-typst-mark.svg").is_file()
+        assert (project / "AGENTS.md").is_file()
+        assert (project / ".git").is_dir()
+        without_git = directory / "project-without-git"
+        run("docx-typst", "init", without_git, "--no-git")
+        assert (without_git / "AGENTS.md").is_file() and not (without_git / ".git").exists()
         typst.compile(str(project / "main.typ"))
         run("docx-typst", "module", "--output", directory / "helper.typ")
         source = project / "main.typ"

@@ -1,6 +1,6 @@
 # Releasing to PyPI
 
-The repository is prepared for `docx-typst` version `0.1.0`. Preparing artifacts
+The repository is prepared for `docx-typst` version `0.2.0`. Preparing artifacts
 does not publish them. Perform release validation from a clean checkout.
 
 ## Validate the candidate
@@ -57,8 +57,8 @@ replaced by re-uploading different files under the same version.
 After release approval and successful CI, create and push the matching tag:
 
 ```console
-git tag -a v0.1.0 -m "Release 0.1.0"
-git push origin v0.1.0
+git tag -a v0.2.0 -m "Release 0.2.0"
+git push origin v0.2.0
 ```
 
 Pushing a `v*` tag triggers publication. The workflow rejects version mismatches,

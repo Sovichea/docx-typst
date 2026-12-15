@@ -1,8 +1,15 @@
 include LICENSE
 include README.md
 include CHANGELOG.md
-recursive-include docs *.md
+include AGENTS.md
+recursive-include docs *.md *.png
+include examples/inspection-report/main.typ
+include examples/northbank-pump-station/.gitignore
+include examples/northbank-pump-station/README.md
+include examples/northbank-pump-station/main.typ
+include examples/northbank-pump-station/cost-model.typ
+include examples/northbank-pump-station/assets/station-flow.svg
 recursive-include skills *.md *.yaml
 recursive-include tools *.py
-recursive-include src/docx_typst *.typ *.svg
+recursive-include src/docx_typst *.typ *.svg *.md
 recursive-include tests *.py

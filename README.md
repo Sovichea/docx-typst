@@ -4,7 +4,7 @@ Convert Word (`.docx`) to an editable Typst project, or export a supported
 Typst document to editable Word. Supported text, headings, lists, and tables
 become native Word content. Static artwork is inserted as an image.
 
-This is alpha software. Both directions cover a [documented subset](docs/supported-subset.md),
+This is alpha software. Both directions cover a [documented subset](https://github.com/Sovichea/docx-typst/blob/main/docs/supported-subset.md),
 not every Word feature or arbitrary Typst program. Review the conversion report
 and the output in the application you will use to deliver it.
 
@@ -78,29 +78,29 @@ Give the agent your `.typ` entry point and its project folder, then ask:
 > project into structured Typst for editable Word export. Preserve the original
 > source. Run strict export and verify the result in Word.
 
-The [agent instructions](docs/agentic-document-workflow.md#adapt-existing-typst-for-editable-word)
+The [agent instructions](https://github.com/Sovichea/docx-typst/blob/main/docs/agentic-document-workflow.md#adapt-existing-typst-for-editable-word)
 cover restructuring, what to keep editable, and verification. The exporter
 does not automatically restructure arbitrary Typst source.
 
 ### Try the example inspection report
 
 From a clone of this repository, export the fictional
-[inspection report](examples/inspection-report/main.typ) to an editable DOCX:
+[inspection report](https://github.com/Sovichea/docx-typst/blob/main/examples/inspection-report/main.typ) to an editable DOCX:
 
 ```console
 typst-to-docx examples/inspection-report/main.typ --strict --output inspection-report.docx
 ```
 
-![Captured CLI output from both strict conversions](docs/images/example-conversion.png)
+![Captured CLI output from both strict conversions](https://raw.githubusercontent.com/Sovichea/docx-typst/main/docs/images/example-conversion.png)
 
 Open the DOCX in Word to edit the report. The preview below is cropped from
 a PDF exported by Word, not a Typst render. To check the reverse path, run
 `docx-to-typst inspection-report.docx --output reconstructed --strict`.
 
-![Word-exported PDF preview of the fictional inspection report](docs/images/example-report.png)
+![Word-exported PDF preview of the fictional inspection report](https://raw.githubusercontent.com/Sovichea/docx-typst/main/docs/images/example-report.png)
 
 For a fuller example with an estimate, linked appendix, drawings and a
-landscape register, see the [Northbank pump station assessment](examples/northbank-pump-station/README.md).
+landscape register, see the [Northbank pump station assessment](https://github.com/Sovichea/docx-typst/blob/main/examples/northbank-pump-station/README.md).
 
 ## Reports, delivery, and source recovery
 
@@ -133,7 +133,7 @@ available as `docx-typst to-typst` and `docx-typst to-docx`.
 
 The exporter supports literal text, styles, and tables as well as the helpers
 below. It does not evaluate arbitrary functions or layouts. See the
-[authoring workflow](docs/agentic-document-workflow.md) for structured editing,
+[authoring workflow](https://github.com/Sovichea/docx-typst/blob/main/docs/agentic-document-workflow.md) for structured editing,
 layout checks, and conversion examples.
 
 ### Calculations and source roundtrip
@@ -302,8 +302,8 @@ unless their license separately permits distribution.
 
 ## Agent skills
 
-- [`typst-docx-adapt`](skills/typst-docx-adapt/SKILL.md): adapt an existing Typst project for editable Word export.
-- [`typst-docx-author`](skills/typst-docx-author/SKILL.md): author a new document using DOCX-compatible constructs.
+- [`typst-docx-adapt`](https://github.com/Sovichea/docx-typst/blob/main/skills/typst-docx-adapt/SKILL.md): adapt an existing Typst project for editable Word export.
+- [`typst-docx-author`](https://github.com/Sovichea/docx-typst/blob/main/skills/typst-docx-author/SKILL.md): author a new document using DOCX-compatible constructs.
 
 Copy the entire skill directory, including its references and UI metadata,
 into your agent's skills directory. In Codex, invoke `$typst-docx-adapt` or
