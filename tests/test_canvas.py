@@ -40,7 +40,7 @@ def test_svg_export_retains_bounds_transparency_and_source(tmp_path: Path) -> No
     root = project(tmp_path, ART)
     original = (root / "main.typ").read_bytes()
     output = tmp_path / "art.docx"
-    report = typst_to_docx(root / "main.typ", output)
+    report = typst_to_docx(root / "main.typ", output, embed_source=True)
     assert not report["diagnostics"]
     assert (root / "main.typ").read_bytes() == original
     svg = next((root / "assets/static").glob("*.svg"))
@@ -65,7 +65,7 @@ def test_canvas_keeps_editable_text_coordinates_and_native_art(tmp_path: Path) -
 ]'''
     root = project(tmp_path, canvas)
     output = tmp_path / "canvas.docx"
-    typst_to_docx(root / "main.typ", output)
+    typst_to_docx(root / "main.typ", output, embed_source=True)
     document = Document(output)
     anchors = document.element.body.xpath(".//wp:anchor")
     assert len(anchors) == 2
@@ -120,7 +120,7 @@ def test_static_restores_imports_and_nested_local_dependencies(tmp_path: Path) -
         '#let art = image("picture.svg", width: 100pt)', encoding="utf-8")
     main = root / "main.typ"
     main.write_text('#import "art/drawing.typ": art\n' + main.read_text(encoding="utf-8"), encoding="utf-8")
-    typst_to_docx(main, tmp_path / "drawing.docx")
+    typst_to_docx(main, tmp_path / "drawing.docx", embed_source=True)
     restored = tmp_path / "restored"
     docx_to_typst(tmp_path / "drawing.docx", restored)
     assert (restored / "art/picture.svg").read_bytes() == (root / "art/picture.svg").read_bytes()
@@ -150,7 +150,7 @@ def test_svg_keeps_native_intrinsic_diagram_size_without_clipping(tmp_path: Path
   ]
 ]''')
     output = tmp_path / "wide.docx"
-    report = typst_to_docx(root / "main.typ", output)
+    report = typst_to_docx(root / "main.typ", output, embed_source=True)
     assert not report["diagnostics"]
     svg = next((root / "assets/static").glob("*.svg"))
     assert etree.fromstring(svg.read_bytes()).get("viewBox") == "0 0 180 60"
@@ -167,7 +167,7 @@ def test_canvas_font_edit_disables_exact_source_restore(tmp_path: Path) -> None:
 ]'''
     root = project(tmp_path, canvas)
     output = tmp_path / "canvas.docx"
-    typst_to_docx(root / "main.typ", output)
+    typst_to_docx(root / "main.typ", output, embed_source=True)
     document = Document(output)
     run = document.element.body.xpath(".//w:txbxContent/w:p/w:r")[0]
     from docx.oxml import OxmlElement
@@ -186,7 +186,7 @@ def test_word_fallback_copy_and_zero_spacing_normalization_keep_exact_source(tmp
 ]'''
     root = project(tmp_path, canvas)
     output = tmp_path / "canvas.docx"
-    typst_to_docx(root / "main.typ", output)
+    typst_to_docx(root / "main.typ", output, embed_source=True)
     document = Document(output)
     drawing = document.element.body.xpath(".//w:drawing")[0]
     box = drawing.xpath(".//w:txbxContent")[0]
@@ -205,7 +205,7 @@ def test_svg_fallback_png_reencoding_does_not_discard_native_source(tmp_path: Pa
     from io import BytesIO
     root = project(tmp_path, ART)
     output = tmp_path / "art.docx"
-    typst_to_docx(root / "main.typ", output)
+    typst_to_docx(root / "main.typ", output, embed_source=True)
     document = Document(output)
     blip = document.element.body.xpath(".//a:blip")[0]
     fallback = document.part.rels[blip.get(qn("r:embed"))].target_part

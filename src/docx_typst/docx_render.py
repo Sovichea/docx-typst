@@ -84,6 +84,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         reference: Path | None = None,
         embed_fonts: bool = False,
         word_origin: bool = False,
+        embed_source: bool = False,
     ):
         self.model = document
         self.output = output
@@ -93,6 +94,14 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
                                       "no-new-word-origin" if word_origin else "legacy-script")
         self.font_report: dict[str, Any] | None = None
         self.doc = load_docx(reference) if reference else load_docx()
+        self.embed_source = embed_source
+        # A reference document may already carry an unrelated Typst snapshot.
+        # Detach it in both modes; only this export may create the new snapshot.
+        if reference:
+            from .source_preservation import REL
+            rels = self.doc.part.rels
+            for rid in [rid for rid, rel in rels.items() if rel.reltype == REL]:
+                del rels[rid]
         self.counts: dict[str, int] = {}
         self._pending_space = 0.0
         self._pending_block_space = 0.0
@@ -144,8 +153,9 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
             if not self.doc.element.body.xpath('.//w:bookmarkStart[@w:name="_dxt_document_end"]'):
                 self._bookmark(last, "_dxt_document_end", start=True)
                 self._bookmark(last, "_dxt_document_end", start=False)
-        from .source_preservation import attach_sources
-        attach_sources(self)
+        if self.embed_source:
+            from .source_preservation import attach_sources
+            attach_sources(self)
         self.output.parent.mkdir(parents=True, exist_ok=True)
         from .font_embedding import embed_document_fonts, embed_script_fonts
         if self.font_embedding_policy == "explicit":

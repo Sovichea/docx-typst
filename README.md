@@ -73,6 +73,8 @@ typst-to-docx report-typst/main.typ --output report-roundtrip.docx --strict
 
 The reverse converter reads the documented static subset. Unannotated arbitrary Typst programs, dynamic expressions, loops, and user-defined macros are not evaluated. Wrap supported calculated results in `docx-eval` to evaluate them with Typst during export. It writes `conversion_report.json` next to the output. Pass `--reference template.docx` to reuse an existing document's theme and styles, and `--strict` to reject detected unsupported or lossy exports instead of publishing the candidate. The diagnostic report is still written.
 
+The default DOCX is a delivery file: it contains the visible Word document, not the original Typst project, source comments, or source-only dependencies. Keep those files separately in the project repository. Use --embed-source only when deliberately making an internal archival copy, not a document you intend to share. Consult the source_embedded field in the conversion report.
+
 A typical edit-and-export loop:
 
 ```console
@@ -93,9 +95,7 @@ Keep input data, formulas, and calculation helpers in the Typst source:
 ```
 
 `docx-eval` exports supported text, grids, and tables as editable static Word
-content. The DOCX embeds the original source and required local dependencies;
-re-importing an unchanged export restores their original bytes, including formulas
-and native drawing code. Check `source_restoration: "exact"` in the import report.
+content. Source recovery is optional: export with --embed-source for an internal archive. Re-importing an unchanged archive restores original bytes, including formulas and native drawing code. The default delivery export does not support exact Typst recovery. Check `source_restoration: "exact"` in the import report.
 Word edits can require reconstruction of the edited static representation instead
 of formula restoration. Word does not execute Typst calculations. Use
 `docx-to-typst document.docx --output project --reconstruct` to bypass restoration.
@@ -143,7 +143,7 @@ Use `docx-canvas` for a bounded page layout and `docx-position` for editable tex
 
 Use a zero-margin page without a header or footer for a full-page cover. Source order controls layer order. Put artwork in `docx-static` and text in `docx-position` to keep the text editable in Word.
 
-Exported documents retain native static/canvas source and local file dependencies in a related package part. Reimport restores the drawing code, including after Word opens and saves the document. Exact full-source restoration applies to unchanged exports; edits to supported Word content or layout trigger reconstruction instead of silently restoring stale source. Arbitrary shape edits remain outside the supported subset.
+Internal archives made with --embed-source retain native static/canvas source and local file dependencies in a related package part. Reimport restores the drawing code, including after Word opens and saves the document. Default delivery documents retain only the rendered artwork and editable Word content, not the original drawing code. Exact full-source restoration applies to unchanged exports; edits to supported Word content or layout trigger reconstruction instead of silently restoring stale source. Arbitrary shape edits remain outside the supported subset.
 
 Use `docx-panel` for a shaded callout that should stay editable:
 

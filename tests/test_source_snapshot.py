@@ -42,7 +42,7 @@ Original body text.
 
 ''')
     output = tmp_path / "out.docx"
-    typst_to_docx(source, output)
+    typst_to_docx(source, output, embed_source=True)
     return source, output
 
 
@@ -137,7 +137,7 @@ def test_reconstruction_uses_active_helpers_after_packaged_imports(tmp_path: Pat
         encoding="utf8",
     )
     exported = tmp_path / "out.docx"
-    typst_to_docx(source, exported, strict=True)
+    typst_to_docx(source, exported, strict=True, embed_source=True)
     exact = tmp_path / "exact"
     assert docx_to_typst(exported, exact, strict=True)["source_restoration"] == "exact"
     assert (exact / "main.typ").read_bytes() == source.read_bytes()
@@ -164,7 +164,7 @@ def test_reconstruction_keeps_static_word_image_without_old_local_binding(tmp_pa
         encoding="utf8",
     )
     exported = tmp_path / "art.docx"
-    typst_to_docx(source, exported, strict=True)
+    typst_to_docx(source, exported, strict=True, embed_source=True)
     exact = tmp_path / "exact-art"
     assert docx_to_typst(exported, exact, strict=True)["source_restoration"] == "exact"
     assert (exact / "main.typ").read_bytes() == source.read_bytes()

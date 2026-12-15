@@ -33,7 +33,7 @@ def test_computations_export_values_and_restore_formulas(tmp_path: Path):
         authored = formula.replace('  200,', f'  {number},')
         source.write_text(authored)
         output = tmp_path / f'{number}.docx'
-        report = typst_to_docx(source, output)
+        report = typst_to_docx(source, output, embed_source=True)
         doc = Document(output)
         assert doc.paragraphs[0].text == f'Total {expected}'
         assert doc.tables[0].cell(0, 1).text == expected

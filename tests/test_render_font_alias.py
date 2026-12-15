@@ -30,7 +30,7 @@ def test_render_font_does_not_replace_word_font(tmp_path: Path) -> None:
     typst.compile(str(main))
 
     target = tmp_path / "roundtrip.docx"
-    typst_to_docx(main, target, strict=True)
+    typst_to_docx(main, target, strict=True, embed_source=True)
     restored = Document(target)
     assert restored.styles["Normal"].font.name == "Calibri"
     khmer = next(run for run in restored.paragraphs[0].runs if "ភាសាខ្មែរ" in run.text)

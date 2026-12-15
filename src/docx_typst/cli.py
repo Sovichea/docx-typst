@@ -78,6 +78,9 @@ def main() -> None:
     to_docx.add_argument("--strict", action="store_true")
     to_docx.add_argument("--embed-fonts", action="store_true", help="embed available fonts licensed for editable reuse")
 
+    to_docx.add_argument("--embed-source", action="store_true",
+                         help="include original Typst source and dependencies for internal archival recovery")
+
     args = parser.parse_args()
     if args.command == "module":
         _write(args.output, _read_resource("template.typ"), args.force)
@@ -116,6 +119,7 @@ def main() -> None:
         reference=args.reference,
         strict=args.strict,
         embed_fonts=args.embed_fonts,
+        embed_source=args.embed_source,
     )
     print(f"Created {args.output} ({report['status']})")
 

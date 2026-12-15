@@ -32,7 +32,7 @@ def exported(tmp_path: Path):
 #docx-image("picture.png", width: 40pt)
 ''', encoding="utf-8")
     target = tmp_path / "out.docx"
-    typst_to_docx(source, target)
+    typst_to_docx(source, target, embed_source=True)
     return source, target
 
 

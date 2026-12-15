@@ -52,8 +52,7 @@ Typst source. Annotate their visible results with unique literal identifiers:
 
 During DOCX export, Typst evaluates the document and the converter reads these
 results as structured text, grids, and tables. Word receives editable static
-values. The entrypoint and local calculation dependencies remain embedded in
-the DOCX source package; the source file on disk is never rewritten to values.
+values. The source file on disk is never rewritten to values. Default delivery exports omit the Typst source and source-only assets. Use --embed-source only when intentionally creating an internal archive.
 Unsupported opaque formatting fails explicitly instead of emitting code as text.
 
 Keep native diagrams under `docx-static`; use `style-context` and
@@ -68,7 +67,7 @@ than silently restoring stale formulas. Word does not recalculate these values.
 
 ## Re-importing an exported DOCX
 
-New exports package the original Typst entrypoint, local dependencies, and a
+Only internal archives exported with --embed-source package the original Typst entrypoint, local dependencies, and a
 baseline of the exported Word content and supported layout. Re-importing an
 unchanged export restores the original source bytes to `main.typ`, including
 comments, helper calls, styles, native artwork, and explicit layout constructs.
@@ -78,8 +77,7 @@ are accounted for. Check `source_restoration: "exact"` in the import report.
 A Word content or supported-layout change invalidates exact restoration. The
 converter then reconstructs the current Word representation and reports
 `source_restoration: "reconstructed"`; it does not silently replace edits with
-old source. Unsupported Word edits can still need review. Older exports without
-a source snapshot cannot recover arbitrary original Typst structure.
+old source. Unsupported Word edits can still need review. Default delivery exports and other files without a source snapshot cannot recover arbitrary original Typst structure.
 
 Use `docx-to-typst document.docx --output working --reconstruct` (or
 `docx-typst to-typst ... --reconstruct`) to exercise the Word reader explicitly.
