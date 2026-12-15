@@ -229,6 +229,7 @@ class TypstParser(BlockBuilderMixin):
         nested = self._parse_depth > 0
         self._parse_depth += 1
         outer_text = self.document.default_font, self.document.default_size, self.inline.strong_weight
+        outer_raw_fonts = self.inline.raw_fonts
         outer_leading = self._paragraph_leading
         outer_table_settings = self._table_settings.copy()
         outer_table_par_settings = self._table_par_settings.copy()
@@ -259,7 +260,8 @@ class TypstParser(BlockBuilderMixin):
                     close = length
                 blocks.append(
                     CodeBlock(
-                        text=text[body_start:close].rstrip("\n"), language=language
+                        text=text[body_start:close].rstrip("\n"), language=language,
+                        fonts=self.inline.raw_fonts,
                     )
                 )
                 i = close + len(fence)
@@ -318,6 +320,14 @@ class TypstParser(BlockBuilderMixin):
                 if strong:
                     inner, _ = balanced(text, i + indent + strong.end() - 1, "(", ")")
                     self.inline.strong_weight = parse_call_arguments(inner)[1].get("weight", "bold")
+                raw = re.match(r"#show\s+raw\s*:\s*set\s+text\s*\(", text[i + indent:])
+                if raw:
+                    inner, _ = balanced(text, i + indent + raw.end() - 1, "(", ")")
+                    fonts = parse_call_arguments(inner)[1].get("font")
+                    if isinstance(fonts, str):
+                        self.inline.raw_fonts = (fonts,)
+                    elif isinstance(fonts, list) and all(isinstance(font, str) for font in fonts):
+                        self.inline.raw_fonts = tuple(fonts)
                 rule = re.match(r"#show\s+table\s*:\s*set\s+par\s*\(", text[i + indent:])
                 if rule:
                     inner, _ = balanced(text, i + indent + rule.end() - 1, "(", ")")
@@ -397,6 +407,7 @@ class TypstParser(BlockBuilderMixin):
         self._parse_depth -= 1
         if nested:
             self.document.default_font, self.document.default_size, self.inline.strong_weight = outer_text
+            self.inline.raw_fonts = outer_raw_fonts
         return blocks
 
     def _native_heading_rule(self, text: str, start: int) -> int | None:

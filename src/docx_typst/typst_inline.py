@@ -23,6 +23,10 @@ class InlineParser:
         self.document = document
         self.location = location
         self.strong_weight = "bold"
+        self.raw_fonts: tuple[str, ...] = ()
+
+    def raw_run(self, value: str) -> Run:
+        return Run(text=value, code=True, code_fonts=self.raw_fonts)
 
     def parse(self, text: str) -> list[Run]:
         runs: list[Run] = []
@@ -75,7 +79,7 @@ class InlineParser:
                 close = _find_code_end(text, index + ticks, ticks)
                 if close >= 0:
                     flush()
-                    runs.append(Run(text=text[index + ticks : close], code=True))
+                    runs.append(self.raw_run(text[index + ticks : close]))
                     index = close + ticks
                     continue
             if char == "$":
@@ -203,8 +207,9 @@ class InlineParser:
             if isinstance(font, str):
                 kwargs["font"] = font
             elif isinstance(font, list) and font:
-                inner = [replace(run, text=piece, font=font[-1] if re.search(r"[\u1780-\u17ff]", piece) else font[0])
-                         for run in inner for piece in (re.split(r"([\u1780-\u17ff]+)", run.text) if run.kind == "text" else [run.text])
+                inner = [replace(run, code_fonts=run.code_fonts or tuple(f for f in font if isinstance(f, str)))
+                         if run.code else replace(run, text=piece, font=font[-1] if re.search(r"[\u1780-\u17ff]", piece) else font[0])
+                         for run in inner for piece in (re.split(r"([\u1780-\u17ff]+)", run.text) if run.kind == "text" and not run.code else [run.text])
                          if piece or run.kind != "text"]
             if size is not None:
                 kwargs["size"] = length_to_pt(size)
@@ -256,10 +261,10 @@ class InlineParser:
             if call.positional:
                 value = call.positional[0]
                 if isinstance(value, str):
-                    runs.append(Run(text=value, code=True))
+                    runs.append(self.raw_run(value))
                     return True
             if call.body is not None:
-                runs.append(Run(text=call.body.text, code=True))
+                runs.append(self.raw_run(call.body.text))
                 return True
             return False
         if name in {"docx-inline-image", "image"}:
@@ -398,6 +403,7 @@ def _same_format(left: Run, right: Run) -> bool:
         "east_asia_font",
         "size",
         "code",
+        "code_fonts",
         "link",
         "anchor",
     )

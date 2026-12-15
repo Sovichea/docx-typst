@@ -19,6 +19,7 @@ from .docx_table_writer import TableWriterMixin
 from .flow_spacing import FlowSpacingMixin
 from .media_compat import rasterize_for_docx
 from .ooxml import canonical_style_name
+from .raw_fonts import resolve_raw_font
 from .model import (
     Block,
     CanvasBlock,
@@ -612,24 +613,25 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
 
     def _format_run(self, run: Any, model: Run) -> None:
         font = run.font
+        selected = model.font
         if model.code:
-            font.name = "Consolas"
-        elif model.font:
-            font.name = model.font
+            selected = resolve_raw_font(model.code_fonts or ((model.font,) if model.font else ()))
+        if selected:
+            font.name = selected
         if model.size is not None:
             font.size = Pt(model.size)
         if model.bold is not None:
             font.bold = model.bold
         if model.weight and model.weight not in {"bold", "regular", "normal"}:
             from .font_weights import weight_face
-            family = model.font or run._parent.style.font.name or self.model.default_font
+            family = selected or run._parent.style.font.name or self.model.default_font
             font.name = weight_face(family, model.weight)
             font.bold = False
-        if model.font and any("\u1780" <= c <= "\u17ff" for c in model.text):
-            self._script_fonts = getattr(self, "_script_fonts", set()) | {model.font}
+        if selected and any("\u1780" <= c <= "\u17ff" for c in model.text):
+            self._script_fonts = getattr(self, "_script_fonts", set()) | {selected}
             fonts = run._r.get_or_add_rPr().get_or_add_rFonts()
-            fonts.set(qn("w:cs"), model.font)
-            fonts.set(qn("w:eastAsia"), model.font)
+            fonts.set(qn("w:cs"), selected)
+            fonts.set(qn("w:eastAsia"), selected)
             fonts.set(qn("w:hint"), "cs")
             size = model.size or (run._parent.style.font.size.pt if run._parent.style.font.size else self.model.default_size)
             complex_size = OxmlElement("w:szCs")
@@ -841,6 +843,6 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
             paragraph.paragraph_format.space_before = Pt(self._pending_space)
             self._pending_space = 0.0
         run = paragraph.add_run(block.text)
-        run.font.name = "Consolas"
+        run.font.name = resolve_raw_font(block.fonts)
         run.font.size = Pt(9)
         self.counts["code_blocks"] = self.counts.get("code_blocks", 0) + 1

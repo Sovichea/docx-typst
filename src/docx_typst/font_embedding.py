@@ -58,8 +58,8 @@ def embed_script_fonts(document, families: set[str]) -> None:
     table._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
-def _system_font_paths():
-    """Yield individual installed SFNT fonts; collections need separate handling."""
+def _system_font_paths(*, include_collections: bool = False):
+    """Yield installed SFNT files; collections are opt-in for callers that read them."""
     home = Path.home()
     roots = [
         Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts",
@@ -68,9 +68,12 @@ def _system_font_paths():
         Path("/usr/local/share/fonts"), Path("/usr/share/fonts"),
         home / "Library/Fonts", Path("/Library/Fonts"), Path("/System/Library/Fonts"),
     ]
+    extensions = {".ttf", ".otf"}
+    if include_collections:
+        extensions.update({".ttc", ".otc"})
     for folder in roots:
         if folder.is_dir():
-            yield from sorted(p for p in folder.rglob("*") if p.suffix.lower() in {".ttf", ".otf"})
+            yield from sorted(p for p in folder.rglob("*") if p.suffix.lower() in extensions)
 
 
 def embed_document_fonts(document, families: set[str]) -> dict:

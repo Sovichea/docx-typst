@@ -198,6 +198,7 @@ class Run:
     explicit_spaces: bool = False
     # None keeps the old preview; an empty string measures the current font.
     typst_space_font: str | None = None
+    code_fonts: tuple[str, ...] = ()
 
     def has_formatting(self) -> bool:
         return any(
@@ -327,6 +328,7 @@ class CodeBlock:
     text: str
     language: str | None = None
     style: str | None = None
+    fonts: tuple[str, ...] = ()
 
 
 @dataclass

@@ -173,11 +173,13 @@ class BlockBuilderMixin:
             return self._panel_block(call, location)
         if name == "docx-table":
             return self._table(call, location)
-        if name == "docx-code":
+        if name == "docx-code" or (name == "raw" and call.arg("block") is True and
+                                  call.positional and isinstance(call.positional[0], str)):
             text = call.positional[0] if call.positional else ""
             return CodeBlock(
                 text=string_value(text) or "",
-                language=string_value(call.arg("language")),
+                language=string_value(call.arg("language" if name == "docx-code" else "lang")),
+                fonts=self.inline.raw_fonts,
             )
         if name == "docx-unsupported":
             kind = string_value(call.positional[0] if call.positional else "content") or "content"

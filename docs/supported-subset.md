@@ -145,6 +145,13 @@ If a static body cannot be rendered, the command records a diagnostic and export
 - `#link("url")[...]`, `#underline[...]`, `#strike[...]`, `#super[...]`, `#sub[...]`, `#smallcaps[...]`
 - `#text(font: ..., size: ..., fill: ..., weight: ..., style: ...)[...]`
 - `#highlight(fill: ...)[...]`, `#raw("...")`
+
+For editable code, use inline raw markup or `#raw("...")`. Set a code font with
+`#show raw: set text(font: "Courier New")` or provide a list of family names in
+preference order. The exporter selects the first installed family, falling back
+to Consolas when no selected family is available. An explicit `#text(font: ...)[...]`
+wrapper is also supported without a raw show rule. This does not embed fonts;
+recipients need the selected font installed unless it has been embedded separately.
 - `#image(...)` and `#figure(image(...), caption: [...])`
 - `#set page(...)`, `#set document(...)`, and `#set text(...)`
 - `#show: docx-document.with(...)`
