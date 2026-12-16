@@ -11,6 +11,7 @@ from .model import (
     CodeBlock,
     HorizontalRule,
     DecorativeRule,
+    GeneratedList,
     ImageBlock,
     ImageRef,
     PageBreak,
@@ -141,6 +142,25 @@ class BlockBuilderMixin:
             )
         if name == "docx-para":
             return self._paragraph(call, location)
+        if name == "docx-generated-list":
+            kind = call.arg("kind", "contents")
+            depth = call.arg("depth", 3)
+            if kind not in ("contents", "figures", "tables") or type(depth) is not int or not 1 <= depth <= 9:
+                self._visible_loss("generated_list", location, call,
+                                   "use contents, figures or tables, and a heading depth of 1 through 9")
+                return None
+            return GeneratedList(kind=kind, depth=depth)
+        if name == "docx-caption":
+            kind = call.arg("kind", "figure")
+            separator = call.arg("separator", ". ")
+            if kind not in ("figure", "table") or not isinstance(separator, str) or call.body is None:
+                self._visible_loss("caption", location, call,
+                                   "use figure or table with a literal separator and caption body")
+                return None
+            paragraph = self._paragraph(call, location, default_style="Caption")
+            paragraph.caption_kind = kind
+            paragraph.caption_separator = separator
+            return paragraph
         if name == "docx-heading":
             level = int(call.arg("level", 1) or 1)
             paragraph = self._paragraph(call, location)
@@ -329,10 +349,24 @@ class BlockBuilderMixin:
         gap = leading.value * size if isinstance(leading, UnitValue) and leading.unit == "em" else length_to_pt(leading)
         return cap + gap if cap is not None else None
 
-    def _paragraph(self, call: TypstCall, location: str) -> Paragraph:
+    def _paragraph(self, call: TypstCall, location: str, *, default_style: str = "Normal") -> Paragraph:
         body = call.body.text if call.body is not None else ""
-        style = string_value(call.arg("style")) or "Normal"
+        style = string_value(call.arg("style")) or default_style
         paragraph = Paragraph(style=style, runs=self.inline.parse(body))
+        if "tab-stops" in call.named:
+            stops = call.arg("tab-stops")
+            if isinstance(stops, list) and all(
+                isinstance(stop, list) and len(stop) in (2, 3)
+                and isinstance(stop[0], UnitValue) and stop[0].unit in {"pt", "in", "mm", "cm"}
+                and 0 <= stop[0].to_pt() < float("inf")
+                and stop[1] in ("left", "right", "center")
+                and (len(stop) == 2 or stop[2] == "dot")
+                for stop in stops
+            ):
+                paragraph.tab_stops = tuple((stop[0].to_pt(), *stop[1:]) for stop in stops)
+            else:
+                self._visible_loss("paragraph_tab_stops", location, call,
+                                   "tab stops require absolute lengths, left/right/center alignment, and optionally a dot leader")
         style_spec = self.document.styles.get(style)
         if style_spec is not None:
             paragraph.align = style_spec.align
@@ -380,6 +414,15 @@ class BlockBuilderMixin:
         align = string_value(call.arg("align"))
         if align:
             block.align = align
+        for name, target in (("before", "space_before"), ("after", "space_after"),
+                             ("left-indent", "left_indent"), ("right-indent", "right_indent"),
+                             ("first-line-indent", "first_line_indent")):
+            value = call.arg(name)
+            if isinstance(value, UnitValue):
+                setattr(block, target, length_to_pt(value))
+        keep = call.arg("keep-with-next")
+        if isinstance(keep, bool):
+            block.keep_with_next = keep
         caption = call.arg("caption")
         if isinstance(caption, Content):
             block.caption = self._parse_blocks(caption.text, location + ":caption")
@@ -557,6 +600,8 @@ class BlockBuilderMixin:
             word_table_style_indent=length_to_pt(call.arg("word-style-indent"), None),
             stroke=stroke_value(call.arg("stroke")) if "stroke" in call.named else '0.5pt + luma(180)',
             keep_together=bool(call.arg("keep-together", False)),
+            space_before=length_to_pt(call.arg("before"), None),
+            space_after=length_to_pt(call.arg("after"), None),
             cell_margins_pt=inset if not isinstance(inset_value, dict) else None,
             cell_default_insets=base_insets if isinstance(inset_value, dict) else {},
             column_weights=column_weights,

@@ -283,6 +283,9 @@ class Paragraph:
     word_exact_baseline: bool = False
     word_at_least_edges: tuple[tuple[float, float], ...] = ()
     word_multiple_edges: tuple[tuple[float, float, float], ...] = ()
+    tab_stops: tuple[tuple[float, str] | tuple[float, str, str], ...] | None = None
+    caption_kind: str | None = None
+    caption_separator: str = ". "
 
     def plain_text(self) -> str:
         return "".join(run.text for run in self.runs if run.kind == "text")
@@ -341,6 +344,7 @@ class ImageBlock:
     left_indent: float | None = None
     right_indent: float | None = None
     first_line_indent: float | None = None
+    keep_with_next: bool | None = None
 
     @property
     def path(self) -> str:
@@ -424,7 +428,14 @@ class NativeBlock:
     source: str = ""
 
 
+@dataclass
+class GeneratedList:
+    kind: str = "contents"
+    depth: int = 3
+
+
 Block = Union[
+    GeneratedList,
     DecorativeRule,
     CanvasBlock,
     PositionedBlock,

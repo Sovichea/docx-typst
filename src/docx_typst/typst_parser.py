@@ -43,6 +43,7 @@ class TypstParser(BlockBuilderMixin):
         self.text = strip_comments(text)
         self.document = Document(source=source.name)
         self.inline = InlineParser(self.document, "body")
+        self.inline.parse_blocks = self._parse_blocks
         self._current_page = self.document.page
         self._pending_page_number_start: int | None = None
         self._table_settings: dict[str, Any] = {}

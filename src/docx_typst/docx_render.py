@@ -28,6 +28,7 @@ from .model import (
     CodeBlock,
     Document,
     DecorativeRule,
+    GeneratedList,
     HorizontalRule,
     ImageBlock,
     PageBreak,
@@ -165,7 +166,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
             families = {self.model.default_font} | getattr(self, "_script_fonts", set())
             parts = [self.doc.element]
             parts.extend(part.element for part in self.doc.part.related_parts.values()
-                         if hasattr(part, "element") and part.partname.startswith(("/word/header", "/word/footer")))
+                         if hasattr(part, "element") and part.partname.startswith(("/word/header", "/word/footer", "/word/footnotes.xml")))
             for name in self.model.styles:
                 try:
                     parts.append(self.doc.styles[canonical_style_name(name) or name].element)
@@ -374,6 +375,9 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         for block in blocks:
             if isinstance(block, Paragraph):
                 self._paragraph(container, block)
+            elif isinstance(block, GeneratedList):
+                from .generated_list_writer import write_generated_list
+                write_generated_list(self, container, block)
             elif isinstance(block, CanvasBlock):
                 from .positioned import write_canvas
                 write_canvas(self, container, block)
@@ -476,7 +480,16 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         style = self._ensure_style(block.style or "Normal")
         paragraph = container.add_paragraph(style=style)
         self._paragraph_format(paragraph, block)
-        if block.right_tab or any(run.kind == "money-tab" for run in block.runs):
+        if block.tab_stops is not None:
+            from docx.enum.text import WD_TAB_ALIGNMENT, WD_TAB_LEADER
+            alignments = {"left": WD_TAB_ALIGNMENT.LEFT, "right": WD_TAB_ALIGNMENT.RIGHT,
+                          "center": WD_TAB_ALIGNMENT.CENTER}
+            for position, alignment, *leader in block.tab_stops:
+                paragraph.paragraph_format.tab_stops.add_tab_stop(
+                    Pt(position), alignments[alignment],
+                    WD_TAB_LEADER.DOTS if leader else WD_TAB_LEADER.SPACES,
+                )
+        elif block.right_tab or any(run.kind == "money-tab" for run in block.runs):
             from docx.enum.text import WD_TAB_ALIGNMENT
             paragraph.paragraph_format.tab_stops.add_tab_stop(
                 Pt(self._available_table_width(container)), WD_TAB_ALIGNMENT.RIGHT)
@@ -500,6 +513,9 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         if block.bookmarks:
             for name in block.bookmarks:
                 self._bookmark(paragraph, name, start=True)
+        if block.caption_kind:
+            from .generated_list_writer import write_caption_prefix
+            write_caption_prefix(self, paragraph, block)
         for run in block.runs:
             self._run(paragraph, run)
         if paragraph._p.xpath(".//wp:inline"):
@@ -621,16 +637,8 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
                 self._image(paragraph, run.image)
             return
         if run.kind == "footnote":
-            marker = paragraph.add_run(f"[{run.text or 'note'}]")
-            marker.font.superscript = True
-            self.model.warn(
-                "footnote_export",
-                "approximated",
-                "output",
-                source_type="footnote",
-                fallback="superscript note text",
-                reason="python-docx has no footnote writer",
-            )
+            from .footnote_writer import write_footnote
+            write_footnote(self, paragraph, run)
             return
         if run.kind == "math":
             text_run = paragraph.add_run(run.text)
@@ -746,12 +754,22 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
 
     def _field(self, paragraph: Any, model: Run) -> None:
         field = OxmlElement("w:fldSimple")
+        from .cross_references import parse_reference
         name = model.field or "PAGE"
+        reference = parse_reference(name)
         padded = name.endswith("_PADDED")
         if padded:
             name = name[: -len("_PADDED")]
         target = "PAGEREF _dxt_document_end" if name == "NUMPAGES" else name
         instruction = f' {target} \\# "00" ' if padded else f" {target} "
+        if reference:
+            field.set(qn("w:instr"), instruction)
+            field.set(qn("w:dirty"), "true")
+            run = paragraph.add_run(model.text)
+            self._format_run(run, model)
+            paragraph._p.append(field)
+            field.append(run._r)
+            return
         if any(getattr(model, key) is not None for key in ("font", "size", "color", "bold", "italic", "underline")):
             # Word rebuilds simple fields during updates. CHARFORMAT uses the
             # instruction's first character, so style code and delimiters too.
@@ -855,6 +873,13 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         paragraph.paragraph_format.line_spacing = 1.0
         paragraph.paragraph_format.space_after = Pt(0)
         paragraph.paragraph_format.space_before = Pt(self._block_gap(paragraph._p, container, block.space_before))
+        for field in ("left_indent", "right_indent", "first_line_indent"):
+            value = getattr(block, field)
+            if value is not None:
+                setattr(paragraph.paragraph_format, field, Pt(value))
+        if block.keep_with_next is not None or block.caption:
+            paragraph.paragraph_format.keep_with_next = (
+                block.keep_with_next if block.keep_with_next is not None else True)
         if block.align:
             paragraph.alignment = ALIGN_MAP.get(block.align, WD_ALIGN_PARAGRAPH.CENTER)
         self._image(paragraph, block.image)

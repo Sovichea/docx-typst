@@ -13,6 +13,7 @@ from .model import (
     DecorativeRule,
     HorizontalRule,
     ImageBlock,
+    GeneratedList,
     NativeBlock,
     PageBreak,
     PageSetup,
@@ -157,7 +158,7 @@ def page_dict(page: PageSetup) -> str:
 # ---------------------------------------------------------------------------
 
 
-def render_runs(runs: Iterable[Run]) -> str:
+def render_runs(runs: Iterable[Run], *, custom_tabs: bool = False) -> str:
     items = list(runs)
     leading, trailing = set(), set()
     for index, run in enumerate(items):
@@ -173,8 +174,11 @@ def render_runs(runs: Iterable[Run]) -> str:
                 if text.strip(" "):
                     break
                 neighbor += step
-    return "".join(render_run(run, keep_leading=i in leading, keep_trailing=i in trailing)
-                   for i, run in enumerate(items))
+    return "".join(
+        "#docx-tab()" if custom_tabs and run.kind == "tab"
+        else render_run(run, keep_leading=i in leading, keep_trailing=i in trailing)
+        for i, run in enumerate(items)
+    )
 
 
 def _script_arguments(model) -> list[str]:
@@ -217,15 +221,28 @@ def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = Fa
     if run.kind == "footnote":
         text = ""
         if run.footnote is not None:
-            text = "\n\n".join(_render_block_text(block) for block in run.footnote.blocks).strip()
+            text = "\n\n".join(
+                render_paragraph(block, footnote_first=True)
+                if i == 0 and isinstance(block, Paragraph) and not (
+                    block.heading_level is not None or block.list_kind or block.caption_kind)
+                else render_block(block)
+                for i, block in enumerate(run.footnote.blocks)
+            ).strip()
         return f"#footnote[{text}]"
     if run.kind == "math":
         return f"#docx-math({typst_string(run.text)})"
     if run.kind == "field":
+        from .cross_references import parse_reference
+        reference = parse_reference(run.field or "")
         helper = {"PAGE": "docx-page-number", "NUMPAGES": "docx-page-count",
                   "SECTIONPAGES": "docx-page-count", "PAGE_PADDED": "docx-page-number-padded",
                   "NUMPAGES_PADDED": "docx-page-count-padded"}.get(run.field)
-        content = f"#{helper}()" if helper else f"#docx-field({typst_string(run.field or '')})"
+        if reference:
+            kind, target, hyperlink = reference
+            content = (f"#docx-cross-ref({typst_string(target)}, kind: {typst_string(kind)}, "
+                       f"hyperlink: {_bool(hyperlink)}, cached: {typst_string(run.text)})")
+        else:
+            content = f"#{helper}()" if helper else f"#docx-field({typst_string(run.field or '')})"
     else:
         if not run.text:
             return ""
@@ -347,6 +364,8 @@ def _render_inline_image(run: Run) -> str:
 
 
 def render_block(block: Block, indent: int = 0) -> str:
+    if isinstance(block, GeneratedList):
+        return _indent(f"#docx-generated-list(kind: {typst_string(block.kind)}, depth: {block.depth}, styles: docx-styles)", indent)
     if isinstance(block, DecorativeRule):
         return (f'#docx-rule(width: {format_length(block.width)}, height: {format_length(block.height)}, '
                 f'fill: rgb("{block.fill}"), before: {format_length(block.before)}, '
@@ -384,8 +403,30 @@ def render_block(block: Block, indent: int = 0) -> str:
     return ""
 
 
-def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
-    body = render_runs(paragraph.runs)
+def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False, footnote_first: bool = False) -> str:
+    body = render_runs(paragraph.runs, custom_tabs=bool(paragraph.tab_stops))
+    if paragraph.caption_kind:
+        args = ["styles: docx-styles", f"kind: {typst_string(paragraph.caption_kind)}",
+                f"style: {typst_string(paragraph.style or 'Caption')}"]
+        for name, length in (("before", paragraph.space_before), ("after", paragraph.space_after)):
+            if length is not None:
+                args.append(f"{name}: {format_length(length)}")
+        if paragraph.align:
+            args.append(f"align: {typst_string(paragraph.align)}")
+        if paragraph.keep_with_next is not None:
+            args.append(f"keep-with-next: {_bool(paragraph.keep_with_next)}")
+        if paragraph.line_spacing_rule:
+            args.append(f"line-spacing-rule: {typst_string(paragraph.line_spacing_rule)}")
+        if paragraph.line_spacing_pt is not None:
+            args.append(f"line-spacing-pt: {format_length(paragraph.line_spacing_pt)}")
+        if paragraph.line_spacing is not None:
+            args.append(f"line-spacing: {format_number(paragraph.line_spacing)}")
+        if paragraph.caption_separator != ". ":
+            args.append(f"separator: {typst_string(paragraph.caption_separator)}")
+        if paragraph.bookmarks:
+            labels = ", ".join(typst_string(name) for name in paragraph.bookmarks)
+            args.append(f"bookmarks: ({labels},)")
+        return f"#docx-caption({', '.join(args)})[{body}]"
     edge = ["word-cell-start: true"] if cell_start else []
     if paragraph.heading_level is not None:
         args = [
@@ -419,11 +460,19 @@ def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
         if lines:
             line_edges = ", ".join("(" + ", ".join(f"{edge:.6f}pt" for edge in line) + ")" for line in lines)
             args.append(f"{key}: ({line_edges},)")
+    if footnote_first:
+        args.append("footnote-first: true")
     return f"#docx-para({', '.join(args)})[{body}]"
 
 
 def _paragraph_args(paragraph: Paragraph, *, for_list: bool = False) -> list[str]:
     args: list[str] = []
+    if paragraph.tab_stops:
+        stops = ", ".join(
+            "(" + ", ".join([f"{format_number(at)}pt", typst_string(kind), *(typst_string(value) for value in leader)]) + ")"
+            for at, kind, *leader in paragraph.tab_stops
+        )
+        args.append(f"tab-stops: ({stops},)")
     if paragraph.word_line_metrics is not None:
         ascent, descent = paragraph.word_line_metrics
         args.append(f"word-line-metrics: ({ascent:.6f}, {descent:.6f})")
@@ -491,6 +540,8 @@ def render_image(block: ImageBlock) -> str:
     ):
         if value is not None:
             args.append(f"{name}: {format_length(value)}")
+    if block.keep_with_next is not None:
+        args.append(f"keep-with-next: {_bool(block.keep_with_next)}")
     if block.caption:
         caption = "\n\n".join(render_block(item).strip() for item in block.caption).strip()
         args.append(f"caption: [{caption}]")
@@ -556,6 +607,9 @@ def render_table(table: TableBlock) -> str:
     lines.append(f"  native-text-bounds: {_bool(table.native_text_bounds)},")
     if table.word_block_spacing:
         lines.append("  word-block-spacing: true,")
+    for name, length in (("before", table.space_before), ("after", table.space_after)):
+        if length is not None:
+            lines.append(f"  {name}: {format_length(length)},")
     if table.word_row_insets:
         lines.append("  word-row-insets: true,")
     if table.cell_default_insets:
@@ -667,6 +721,8 @@ def render_document(document: Document, *, explicit_defaults: bool = True) -> st
     lines.extend(meta)
     lines.append(f"  page: {page_dict(document.page)},")
     if explicit_defaults:
+        if "Footnote Text" in document.styles:
+            lines.append("  styles: docx-styles,")
         if document.word_compatibility_mode is not None:
             lines.append(f"  word-compatibility-mode: {document.word_compatibility_mode},")
         normal = document.styles.get("Normal")
@@ -738,14 +794,6 @@ def render_document(document: Document, *, explicit_defaults: bool = True) -> st
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _render_block_text(block: Block) -> str:
-    if isinstance(block, Paragraph):
-        return render_runs(block.runs)
-    if isinstance(block, CodeBlock):
-        return typst_escape(block.text)
-    return ""
 
 
 def _indent(text: str, spaces: int) -> str:

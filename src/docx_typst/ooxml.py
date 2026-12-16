@@ -679,7 +679,11 @@ def canonical_style_name(name: str | None) -> str | None:
     match = re.match(r"^heading\s+([1-9])$", name, re.IGNORECASE)
     if match:
         return f"Heading {match.group(1)}"
+    match = re.fullmatch(r"toc\s*([1-9])", name, re.IGNORECASE)
+    if match:
+        return f"TOC {match[1]}"
     mapping = {
+        "table of figures": "Table of Figures",
         "normal": "Normal",
         "title": "Title",
         "subtitle": "Subtitle",
@@ -691,6 +695,8 @@ def canonical_style_name(name: str | None) -> str | None:
         "list number 2": "List Number 2",
         "list number 3": "List Number 3",
         "caption": "Caption",
+        "footnote text": "Footnote Text",
+        "footnote reference": "Footnote Reference",
         "quote": "Quote",
         "intense quote": "Intense Quote",
         "table grid": "Table Grid",

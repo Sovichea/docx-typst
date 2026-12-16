@@ -6,7 +6,8 @@ from typing import Any
 from dataclasses import replace
 import re
 
-from .model import Document, ImageRef, Run
+from .cross_references import make_reference
+from .model import Document, Footnote, ImageRef, Paragraph, Run
 from .typst_syntax import (
     Identifier,
     TypstCall,
@@ -24,6 +25,7 @@ class InlineParser:
         self.location = location
         self.strong_weight = "bold"
         self.raw_fonts: tuple[str, ...] = ()
+        self.parse_blocks = None
 
     def raw_run(self, value: str) -> Run:
         return Run(text=value, code=True, code_fonts=self.raw_fonts)
@@ -148,6 +150,9 @@ class InlineParser:
             inner = self.parse(call.body.text)
             _apply(inner, font=word)
             runs.extend(inner)
+            return True
+        if name == "docx-tab" and not (call.named or call.positional or call.body):
+            runs.append(Run(kind="tab"))
             return True
         if name == "docx-money":
             runs.extend([Run(text=str(call.arg("symbol", "$"))), Run(kind="money-tab"), Run(text=str(call.positional[0]))])
@@ -303,7 +308,12 @@ class InlineParser:
         if name == "footnote":
             if call.body is None:
                 return False
-            runs.append(Run(kind="footnote", text=call.body.text))
+            blocks = (self.parse_blocks(call.body.text, self.location + ":footnote")
+                      if self.parse_blocks else [Paragraph(runs=self.parse(call.body.text))])
+            for block in blocks:
+                if isinstance(block, Paragraph) and block.style in {None, "Normal"}:
+                    block.style = "Footnote Text"
+            runs.append(Run(kind="footnote", footnote=Footnote(number=0, blocks=blocks)))
             return True
         if name == "docx-math":
             value = call.positional[0] if call.positional else ""
@@ -323,6 +333,14 @@ class InlineParser:
                     else "NUMPAGES_PADDED",
                 )
             )
+            return True
+        if name == "docx-cross-ref":
+            target = value_text(call.positional[0] if call.positional else "")
+            kind = value_text(call.arg("kind", "text"))
+            code = make_reference(kind, target, call.arg("hyperlink", False) is True)
+            if code is None:
+                return False
+            runs.append(Run(kind="field", field=code, text=value_text(call.arg("cached", ""))))
             return True
         if name == "docx-field":
             runs.append(Run(kind="field", field=value_text(call.positional[0] if call.positional else "")))

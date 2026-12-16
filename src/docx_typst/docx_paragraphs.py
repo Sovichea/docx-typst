@@ -7,6 +7,7 @@ import re
 from unicodedata import name as _unicode_name
 from typing import Any, Iterable
 
+from .cross_references import make_reference, parse_reference, whole_paragraph_bookmark
 from .docx_reader import _diff, _heading_level
 from .model import Block, ImageBlock, PageBreak, Paragraph, Run
 from .ooxml import attr, first, local_name, relationship_target
@@ -78,7 +79,39 @@ class ParagraphMixin:
                 reason="numbering format is 'none'",
             )
 
+        before_inline = len(self.model.diagnostics)
         runs, bookmarks = self._read_inline(paragraph, part, style_id)
+        if style_name.casefold() == "caption" and all(run.kind == "text" for run in runs):
+            instruction = "".join(paragraph.xpath(".//w:instrText/text()"))
+            simple = paragraph.xpath("./w:fldSimple/@w:instr")
+            if len(simple) == 1 and not instruction:
+                instruction = simple[0]
+            sequence = re.fullmatch(r'\s*SEQ\s+"?(Figure|Table)"?(?:\s+\\\*\s+ARABIC)?\s*', instruction, re.I)
+            if sequence:
+                label = sequence[1].capitalize()
+                body = "".join(run.text for run in runs)
+                caption = re.match(r"^" + label + r" [0-9]+([.:–—-]?[ \t]+)(?=\S)", body)
+                if caption:
+                    cut = caption.end()
+                    trimmed = []
+                    for run in runs:
+                        size = len(run.text)
+                        if cut < size:
+                            from dataclasses import replace
+                            trimmed.append(replace(run, text=run.text[cut:]))
+                        cut = max(0, cut - size)
+                    runs = trimmed
+                    direct_ppr["caption_kind"] = label.lower()
+                    direct_ppr["caption_separator"] = caption[1]
+                    self.model.diagnostics[before_inline:] = [
+                        diagnostic for diagnostic in self.model.diagnostics[before_inline:]
+                        if diagnostic.issue != "field_seq"
+                    ]
+        if any(run.kind == "tab" for run in runs):
+            tab_stops = self._paragraph_tab_stops(
+                paragraph, numbering_level.ppr if numbering_level else None, table_ppr or ())
+            if tab_stops:
+                direct_ppr["tab_stops"] = tab_stops
         blocks: list[Block] = []
         current: list[Run] = []
         for run in runs:
@@ -127,7 +160,7 @@ class ParagraphMixin:
                 )
             )
         if spacing is not None and getattr(self, "word_table_preview", True):
-            from .text_bounds import word_table_line_metrics
+            from .text_bounds import word_table_line_gap, word_table_line_metrics
             typography = self.styles.style_run_properties(style_id)
             family = typography.get("font") or self._default_font
             for block in blocks:
@@ -138,14 +171,53 @@ class ParagraphMixin:
                                 and not any((run.font, run.size, run.bold is not None, run.italic is not None,
                                              run.superscript, run.subscript, run.style_name)))
                             for run in block.runs)):
-                    block.word_line_metrics = word_table_line_metrics(
-                        family, bool(typography.get("bold")), bool(typography.get("italic")))
+                    bold, italic = bool(typography.get("bold")), bool(typography.get("italic"))
+                    metrics = word_table_line_metrics(family, bold, italic)
+                    if metrics:
+                        block.word_line_metrics = (metrics[0], metrics[1] + word_table_line_gap(family, bold, italic))
         self.counts["paragraphs"] += 1
         if heading_level is not None:
             self.counts["headings"] += 1
         if list_kind:
             self.counts["list_items"] += 1
         return blocks
+
+    def _paragraph_tab_stops(
+        self, paragraph: Any, numbering_ppr: Any | None, table_ppr: tuple[Any, ...],
+    ) -> tuple[tuple[float, str] | tuple[float, str, str], ...]:
+        """Flatten Word's inherited stop list while respecting position overrides."""
+        positions: dict[int, tuple[str, str | None]] = {}
+        for source in reversed(self.styles._ppr_sources(paragraph, numbering_ppr, table_ppr)):
+            tabs = first(source, "./w:tabs")
+            if tabs is None:
+                continue
+            for stop in tabs:
+                if local_name(stop) != "tab":
+                    continue
+                try:
+                    position = int(attr(stop, "w:pos") or "")
+                except ValueError:
+                    continue
+                kind = attr(stop, "w:val") or "left"
+                if kind == "num" and numbering_ppr is source:
+                    # The list writer already locates the generated numbering marker.
+                    continue
+                if kind == "clear":
+                    positions.pop(position, None)
+                else:
+                    positions[position] = (kind, attr(stop, "w:leader"))
+        stops = []
+        for position, (kind, leader) in sorted(positions.items()):
+            if kind in {"left", "right", "center"} and position >= 0:
+                stops.append((position / 20, kind, "dot") if leader == "dot" else (position / 20, kind))
+            if (kind not in {"left", "right", "center"} or position < 0
+                    or leader not in {None, "none", "dot"}):
+                self.warn(
+                    "custom_tab_stop", "approximated", f"paragraph:{self.counts['paragraphs']}",
+                    source_type="tab stop", fallback="supported stop without a leader, or default tab",
+                    reason="Only nonnegative left, right and center stops with no leader or a dotted leader are preserved.",
+                )
+        return tuple(stops)
 
     def _paragraph_block(
         self,
@@ -181,10 +253,14 @@ class ParagraphMixin:
                     left_indent=effective.get("left_indent", 0.0),
                     right_indent=effective.get("right_indent", 0.0),
                     first_line_indent=effective.get("first_line_indent", 0.0),
+                    keep_with_next=effective.get("keep_with_next"),
                 )
         return Paragraph(
             runs=runs,
             style=style_name,
+            tab_stops=ppr.get("tab_stops"),
+            caption_kind=ppr.get("caption_kind"),
+            caption_separator=ppr.get("caption_separator", ". "),
             align=ppr.get("align"),
             list_kind=list_kind,
             list_level=list_level,
@@ -239,6 +315,29 @@ class ParagraphMixin:
 
             if command == "PAGEREF" and "_dxt_document_end" in instruction:
                 return page_field("NUMPAGES_PADDED" if '"00"' in instruction else "NUMPAGES")
+            reference = parse_reference(instruction)
+            if reference and reference[0] == "text":
+                # Reconstructing a partial/overlapping range as a paragraph
+                # bookmark would silently change the field at its next update.
+                _, target, _ = reference
+                scope = whole_paragraph_bookmark(getattr(part, "element", self.docx.element), target)
+                if scope is None and part is not self.docx.part:
+                    scope = whole_paragraph_bookmark(self.docx.element, target)
+                if scope is False:
+                    self.warn(
+                        "partial_ref_bookmark", "approximated",
+                        f"paragraph:{self.counts['paragraphs']}",
+                        source_type="Word REF field",
+                        fallback="cached field result emitted as text",
+                        reason="the bookmark does not cover a single whole paragraph",
+                        expected_loss="The field becomes static text",
+                    )
+                    return result or [Run(text=instruction)]
+            if reference:
+                text = "".join(run.text for run in result)
+                first_run = next((run for run in result if run.kind == "text" and run.text), Run())
+                self.counts["fields"] += 1
+                return [replace(first_run, kind="field", field=make_reference(*reference), text=text)]
             if command in {"PAGE", "NUMPAGES", "SECTIONPAGES"}:
                 self.counts["fields"] += 1
                 return page_field(command)
@@ -355,7 +454,7 @@ class ParagraphMixin:
                     runs.extend(finish_field(state))
                 elif name == "bookmarkStart":
                     bookmark = attr(node, "w:name")
-                    if bookmark and not bookmark.startswith("_"):
+                    if bookmark and (not bookmark.startswith("_") or re.fullmatch(r"_Ref[0-9]{1,36}", bookmark)):
                         bookmarks.append(bookmark)
                 elif name in {"commentRangeStart", "commentRangeEnd", "commentReference"}:
                     self.warn(
@@ -490,21 +589,15 @@ class ParagraphMixin:
                 note = self._footnotes.get(note_id or "")
                 number = self.counts["footnotes"] + 1
                 self.counts["footnotes"] += 1
-                footnote = None
-                if note:
+                if note is None:
+                    self.warn("missing_footnote", "unsupported", f"paragraph:{self.counts['paragraphs']}",
+                              source_type="footnote", reason="the Word note body is missing")
+                else:
                     from .model import Footnote
-
-                    footnote = Footnote(number=number, blocks=note)
-                add("", kind="footnote", footnote=footnote)
-                self.warn(
-                    "footnote",
-                    "approximated",
-                    f"paragraph:{self.counts['paragraphs']}",
-                    source_type="footnote",
-                    fallback="Typst footnote; reverse export uses a superscript marker",
-                    reason="python-docx does not expose a footnote writer",
-                    expected_loss="Footnote text is preserved but may not be a native Word footnote",
-                )
+                    if attr(node, "w:customMarkFollows") in {"1", "true", "on"}:
+                        self.warn("custom_footnote_mark", "approximated", f"paragraph:{self.counts['paragraphs']}",
+                                  source_type="footnote", fallback="automatic numbering")
+                    add("", kind="footnote", footnote=Footnote(number=number, blocks=note))
             elif name == "endnoteReference":
                 self.warn(
                     "endnote",

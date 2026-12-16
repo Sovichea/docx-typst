@@ -88,13 +88,15 @@ class BaseDocxReader:
         self.used_style_ids: set[str] = set()
         self.counts: Counter[str] = Counter()
         self._warned: set[str] = set()
-        self._footnotes = self._load_notes("footnotes")
-        self._endnotes = self._load_notes("endnotes")
+        self._footnotes: dict[str, list[Block]] = {}
+        self._endnotes: dict[str, list[Block]] = {}
         self._current_part: Any = self.docx.part
         self._default_font = "Calibri"
         self._default_size = 11.0
         from .source_preservation import load_sources
         self.native_sources = load_sources(self)
+        self._footnotes = self._load_notes("footnotes")
+        self._endnotes = self._load_notes("endnotes")
 
     # -- package parts ---------------------------------------------------
 
@@ -119,19 +121,46 @@ class BaseDocxReader:
         for part in self.docx.part.package.iter_parts():
             if str(part.partname) != target:
                 continue
-            try:
-                root = part.element
-            except Exception:
-                continue
+            from docx.oxml import parse_xml
+            root = getattr(part, "element", None)
+            if root is None:
+                root = parse_xml(part.blob)
+            if name == "footnotes":
+                self._check_footnote_settings()
             for note in root:
                 if local_name(note) not in {"footnote", "endnote"}:
                     continue
                 note_id = note.get(f"{{{W}}}id")
-                if note_id is None:
+                if note_id is None or note.get(f"{{{W}}}type") in {"separator", "continuationSeparator", "continuationNotice"}:
                     continue
-                notes[note_id] = self._read_container(note, part, section_break=False)
+                blocks = self._read_container(note, part, section_break=False)
+                # In the first Word paragraph, the separator after the
+                # automatic note marker is not authored note content.
+                if (blocks and isinstance(blocks[0], Paragraph) and blocks[0].runs
+                        and first(note, "./w:p/w:r/w:footnoteRef") is not None):
+                    initial = blocks[0].runs[0]
+                    if initial.kind == "text" and initial.text.startswith(" "):
+                        initial.text = initial.text[1:]
+                        if not initial.text:
+                            blocks[0].runs.pop(0)
+                notes[note_id] = blocks
             break
         return notes
+
+    def _check_footnote_settings(self) -> None:
+        defaults = {"numFmt": "decimal", "numStart": "1", "numRestart": "continuous", "pos": "pageBottom"}
+        settings = [(self.docx.settings.element, "document")]
+        settings.extend((section._sectPr, f"section:{index}")
+                        for index, section in enumerate(self.docx.sections, 1))
+        for parent, location in settings:
+            options = first(parent, "./w:footnotePr")
+            if options is not None and any(
+                attr(first(options, f"./w:{key}"), "w:val") not in {None, value}
+                for key, value in defaults.items()
+            ):
+                self.warn("footnote_settings", "approximated", location,
+                          source_type="Word footnote settings",
+                          fallback="default decimal numbering and page-bottom placement")
 
     # -- warnings --------------------------------------------------------
 
@@ -205,7 +234,13 @@ class BaseDocxReader:
         body = self.docx.element.body
         blocks: list[Block] = []
         section_index = 0
-        for node in body:
+        from .generated_list_reader import generated_list_nodes
+        from .model import GeneratedList
+        for node in generated_list_nodes(self, body):
+            if isinstance(node, tuple):
+                blocks.append(GeneratedList(kind=node[0], depth=node[1]))
+                self.counts["blocks"] += 1
+                continue
             name = local_name(node)
             if name == "p":
                 blocks.extend(self._read_paragraph(node, self.docx.part))
@@ -249,7 +284,12 @@ class BaseDocxReader:
         self._current_part = part
         blocks: list[Block] = []
         try:
-            for node in container:
+            from .generated_list_reader import generated_list_nodes
+            from .model import GeneratedList
+            for node in generated_list_nodes(self, container):
+                if isinstance(node, tuple):
+                    blocks.append(GeneratedList(kind=node[0], depth=node[1]))
+                    continue
                 name = local_name(node)
                 if name == "p":
                     blocks.extend(self._read_paragraph(node, part, table_ppr=table_ppr))
@@ -376,6 +416,10 @@ class BaseDocxReader:
                 kind="paragraph",
                 based_on=self.styles.style_name(self.styles.based_on(style_id)),
                 next_style=self.styles.style_name(self.styles.next_style(style_id)),
+                # Word can omit a zero edge on save. Materialize that zero
+                # so a new DOCX does not revive the template's built-in gap.
+                space_before=ppr.get("space_before", 0.0),
+                space_after=ppr.get("space_after", 0.0),
             )
             for key in (
                 "font",
