@@ -160,7 +160,7 @@ class ParagraphMixin:
                 )
             )
         if spacing is not None and getattr(self, "word_table_preview", True):
-            from .text_bounds import word_table_line_metrics
+            from .text_bounds import word_table_line_gap, word_table_line_metrics
             typography = self.styles.style_run_properties(style_id)
             family = typography.get("font") or self._default_font
             for block in blocks:
@@ -171,8 +171,10 @@ class ParagraphMixin:
                                 and not any((run.font, run.size, run.bold is not None, run.italic is not None,
                                              run.superscript, run.subscript, run.style_name)))
                             for run in block.runs)):
-                    block.word_line_metrics = word_table_line_metrics(
-                        family, bool(typography.get("bold")), bool(typography.get("italic")))
+                    bold, italic = bool(typography.get("bold")), bool(typography.get("italic"))
+                    metrics = word_table_line_metrics(family, bold, italic)
+                    if metrics:
+                        block.word_line_metrics = (metrics[0], metrics[1] + word_table_line_gap(family, bold, italic))
         self.counts["paragraphs"] += 1
         if heading_level is not None:
             self.counts["headings"] += 1

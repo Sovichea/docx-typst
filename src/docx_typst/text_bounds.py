@@ -118,23 +118,26 @@ def _installed_line_metrics():
     for parent in {file.parent for file in files}:
         files.extend(parent.glob("*.ttc"))
         files.extend(parent.glob("*.otc"))
-    catalog = {}
+    catalog, aliases = {}, {}
     for path in sorted(set(files)):
         try:
             collection = path.suffix.lower() in {".ttc", ".otc"}
             if collection:
                 with TTCollection(path, lazy=True) as faces:
                     for face in faces.fonts:
-                        _collect_line_metrics(face, catalog)
+                        _collect_line_metrics(face, catalog, aliases)
             else:
                 with TTFont(path, lazy=True) as face:
-                    _collect_line_metrics(face, catalog)
+                    _collect_line_metrics(face, catalog, aliases)
         except (OSError, ValueError, KeyError, TTLibError):
             continue
-    return catalog
+    # Word's declared family resolves the legacy family first. A shared
+    # typographic family is only a fallback: Arial Narrow, for example,
+    # belongs to the typographic family Arial but is not the Arial face.
+    return aliases | catalog
 
 
-def _collect_line_metrics(face, catalog):
+def _collect_line_metrics(face, catalog, aliases):
     if "fvar" in face:
         return
     # The SFNT head table stores unitsPerEm at offset 18 and macStyle at 44.
@@ -147,22 +150,33 @@ def _collect_line_metrics(face, catalog):
     if not em:
         return
     os2 = face["OS/2"]
-    values = os2.usWinAscent / em, os2.usWinDescent / em
+    asc, desc = os2.usWinAscent, os2.usWinDescent
+    hhea = face["hhea"]
+    # hhea sometimes adds line spacing not already covered by Win metrics.
+    # Do not double-count it for fonts whose Win box already includes it.
+    gap = max(0, hhea.ascent - hhea.descent + hhea.lineGap - asc - desc)
+    values = asc / em, desc / em, gap / em
     if not 0 < values[0] or not 0 < sum(values) < 4:
         return
-    for ident in (1, 16):
+    for ident, index in ((1, catalog), (16, aliases)):
         family = face["name"].getDebugName(ident)
         if family:
-            catalog.setdefault((family.casefold(), bool(style & 1), bool(style & 2)), set()).add(values)
+            index.setdefault((family.casefold(), bool(style & 1), bool(style & 2)), set()).add(values)
 
 
 def word_table_line_metrics(family, bold=False, italic=False):
     """OpenType ratios for simple same-face lines; do not guess a substitute."""
     faces = _installed_line_metrics().get((family.casefold(), bold, italic), ())
-    return next(iter(faces)) if len(faces) == 1 else None
+    return next(iter(faces))[:2] if len(faces) == 1 else None
 
 
-def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=False):
+def word_table_line_gap(family, bold=False, italic=False):
+    faces = _installed_line_metrics().get((family.casefold(), bold, italic), ())
+    return next(iter(faces))[2] if len(faces) == 1 else 0.0
+
+
+def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=False,
+                         minimum=None):
     """Resolve physical edges for lines with known font faces."""
     from unicodedata import name as unicode_name
 
@@ -186,15 +200,30 @@ def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=Fa
     edge = tuple(size * ratio for ratio in base_ratios) if in_cell else (0.0, 0.0)
     lines = []
     ascent, descent = edge
-    single = sum(edge)
+    base_gap = size * word_table_line_gap(base_face, bool(style.bold), bool(style.italic)) if in_cell else 0.0
+    single = sum(edge) + base_gap
+    gap = base_gap
     has_base = False
+    # An ordinary all-text cell can be physically measured even when every
+    # run has a direct size or weight. Keep the more conservative base-font
+    # anchor requirement when inline artwork participates in the line box.
+    styled_text_cell = in_cell and not single_cell_line and all(
+        run.kind in {"text", "break"} for run in paragraph.runs
+    )
+    def append_line():
+        if minimum is None:
+            lines.append((ascent, descent + gap, single))
+        else:
+            lines.append((ascent + (gap if ascent + descent + gap > minimum else 0), descent, single))
+
     for run in paragraph.runs:
         if run.kind == "break":
             if not has_base:
                 return ()
-            lines.append((ascent, descent, single))
+            append_line()
             ascent, descent = edge
-            single = sum(edge)
+            single = sum(edge) + base_gap
+            gap = base_gap
             has_base = False
         elif run.kind == "image" and run.image and run.image.path and run.image.height_pt and run.image.width_pt:
             ascent = max(ascent, run.image.height_pt)
@@ -219,15 +248,20 @@ def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=Fa
             ratios = word_table_line_metrics(family, bold, italic)
             if ratios is None:
                 return ()
-            has_base |= (latin and (not in_cell or
+            has_base |= (latin and (not in_cell or styled_text_cell or
                                    (family == base_face and point_size == size
                                     and bold == bool(style.bold) and italic == bool(style.italic))))
             ascent = max(ascent, point_size * ratios[0])
             descent = max(descent, point_size * ratios[1])
-            single = max(single, point_size * sum(ratios))
+            run_gap = point_size * word_table_line_gap(family, bold, italic)
+            gap = max(gap, run_gap)
+            single = max(single, point_size * sum(ratios) + run_gap)
         else:
             return ()
-    return (*lines, (ascent, descent, single)) if has_base else ()
+    if not has_base:
+        return ()
+    append_line()
+    return tuple(lines)
 
 
 def set_word_preview_geometry(document) -> None:
@@ -262,7 +296,8 @@ def set_word_preview_geometry(document) -> None:
                     # Carry the face edges so an eligible cell contributes its
                     # Word minimum to the row, including beside a vertical merge.
                     block.word_at_least_edges = tuple((a, d) for a, d, _ in
-                        _word_explicit_edges(block, style, in_cell=in_cell, allow_single_line=True))
+                        _word_explicit_edges(block, style, in_cell=in_cell, allow_single_line=True,
+                                             minimum=block.line_spacing_pt or style.line_spacing_pt))
                     block.word_block_spacing = body and bool(block.word_at_least_edges)
                 elif rule == "multiple" and block.word_line_metrics is None:
                     factor = block.line_spacing if block.line_spacing is not None else style.line_spacing

@@ -201,7 +201,7 @@
 
 // Use Word face metrics for supported table lines. Retain the ordinary
 // flowing paragraph whenever an explicit line no longer fits its width.
-#let docx-explicit-lines(body, align-name, edges, target: none, factor: none) = layout(region => {
+#let docx-explicit-lines(body, align-name, edges, target: none, factor: none, script-style: (:)) = layout(region => {
   let lines = ([],)
   let pieces = if body.func() == [].func() { body.children } else { (body,) }
   for piece in pieces {
@@ -209,7 +209,7 @@
     else { lines.last() += piece }
   }
   if lines.len() != edges.len() or lines.any(line => measure(line).width > region.width) {
-    std.align(docx-align(align-name), body)
+    std.align(docx-align(align-name), docx-script-style(script-style, body))
   } else {
     stack(dir: ttb, spacing: 0pt, ..lines.zip(edges).map(((line, edge)) => {
       let (asc, desc) = (edge.at(0), edge.at(1))
@@ -217,7 +217,7 @@
       // baseline (including the last line), based on text, not drawing height.
       let upper = if target != none { calc.max(asc, target - desc) } else { asc }
       let lower = if factor != none { desc + (factor - 1) * edge.at(2) } else { desc }
-      std.align(docx-align(align-name), text(top-edge: upper, bottom-edge: -lower, line))
+      std.align(docx-align(align-name), text(top-edge: upper, bottom-edge: -lower, docx-script-style(script-style, line)))
     }))
   }
 })
@@ -384,12 +384,13 @@
           #let target = if line-spacing-pt != auto { line-spacing-pt } else { spec.at("line-spacing-pt", default: none) }
           #let factor = if line-spacing != auto { line-spacing } else { spec.at("line-spacing", default: none) }
           #let use-edges = not justify and first-value == 0pt and leading == auto and spec.at("leading", default: none) == none
-          #if use-edges and word-at-least-edges.len() > 0 and mode == "at-least" and target != none {
-            docx-explicit-lines(content, align-name, word-at-least-edges, target: target)
+          #let covered-text = not ("underline", "strike", "small-caps", "all-caps").any(key => spec.at(key, default: false))
+          #if use-edges and covered-text and word-at-least-edges.len() > 0 and mode == "at-least" and target != none {
+            docx-explicit-lines(docx-layout-tabs(body, tab-stops), align-name, word-at-least-edges, target: target, script-style: spec)
           } else if use-edges and mode == "at-least" and target != none {
             docx-minimum-lines(content, align-name, target)
-          } else if (use-edges and word-multiple-edges.len() > 0 and mode == "multiple" and factor != none and factor >= 1) {
-            docx-explicit-lines(content, align-name, word-multiple-edges, factor: factor)
+          } else if (use-edges and covered-text and word-multiple-edges.len() > 0 and mode == "multiple" and factor != none and factor >= 1) {
+            docx-explicit-lines(docx-layout-tabs(body, tab-stops), align-name, word-multiple-edges, factor: factor, script-style: spec)
           } else { std.align(docx-align(align-name), content) }
         ]
       ]
