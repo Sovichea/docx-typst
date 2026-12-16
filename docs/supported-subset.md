@@ -103,7 +103,7 @@ The converter emits diagnostics rather than silently dropping difficult content:
 - OLE objects and embedded files
 - complex equations
 - content controls (their content is flattened)
-- footnotes (rendered as Typst footnotes, exported as superscript text)
+- custom footnote marks and non-default numbering or placement
 - endnotes
 - floating shape geometry and text wrapping
 - complex image masks and crops
@@ -483,3 +483,11 @@ The Typst preview uses the supplied cached text for text references and
 computes page references from the target. Only whole-paragraph text and page
 references are preserved natively. Number-only references, arbitrary
 partial bookmark ranges, and other field switches are not in this subset.
+
+
+### Footnotes
+
+Add an inline `#footnote[Note with *editable* formatting.]` in the body.
+Standard numbered footnotes round-trip as real Word notes with editable
+text. Word and Typst each calculate note numbering and pagination in their
+own renderer. This does not add native endnote support.

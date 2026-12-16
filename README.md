@@ -220,7 +220,10 @@ In Typst it is a native block. In Word it becomes a single-cell shaded table, so
 | Links and bookmarks | External hyperlinks and named bookmarks | External hyperlinks and internal anchors |
 | Headers and footers | Default section header/footer and page fields | Section headers, footers, page-number fields |
 | Page setup | Paper size, margins, columns, orientation, sections | Paper size, margins, columns, orientation, sections |
-| Footnotes | Rendered as Typst footnotes with a warning | Exported as superscript note text |
+| Paragraph tabs | Left, center, and right stops with optional dotted leader | Editable Word tab stops |
+| Contents, figure and table lists | Standard Word fields reconstructed as generated lists | Updateable lists with dotted leaders |
+| Cross-references | Whole-paragraph text and page references | Native bookmark REF/PAGEREF fields |
+| Footnotes | Automatically numbered Typst notes | Editable, automatically numbered Word notes |
 | Comments, charts, SmartArt, OLE, equations | Reported as unsupported or approximated | Not reconstructed |
 
 The reverse converter also accepts a small native Typst subset, including headings, paragraphs, bullet and numbered lists, `*strong*`, `_emphasis_`, inline code, `#link`, `#image`, `#figure`, `#table`, and `#grid`. Authoring helpers extend it: `docx-static` exports native artwork as PNG or SVG, `docx-panel` becomes an editable shaded table cell, and `docx-eval` evaluates explicitly annotated calculations at export time.

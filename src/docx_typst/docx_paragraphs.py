@@ -317,7 +317,7 @@ class ParagraphMixin:
                 # Reconstructing a partial/overlapping range as a paragraph
                 # bookmark would silently change the field at its next update.
                 _, target, _ = reference
-                scope = whole_paragraph_bookmark(part.element, target)
+                scope = whole_paragraph_bookmark(getattr(part, "element", self.docx.element), target)
                 if scope is None and part is not self.docx.part:
                     scope = whole_paragraph_bookmark(self.docx.element, target)
                 if scope is False:
@@ -586,21 +586,15 @@ class ParagraphMixin:
                 note = self._footnotes.get(note_id or "")
                 number = self.counts["footnotes"] + 1
                 self.counts["footnotes"] += 1
-                footnote = None
-                if note:
+                if note is None:
+                    self.warn("missing_footnote", "unsupported", f"paragraph:{self.counts['paragraphs']}",
+                              source_type="footnote", reason="the Word note body is missing")
+                else:
                     from .model import Footnote
-
-                    footnote = Footnote(number=number, blocks=note)
-                add("", kind="footnote", footnote=footnote)
-                self.warn(
-                    "footnote",
-                    "approximated",
-                    f"paragraph:{self.counts['paragraphs']}",
-                    source_type="footnote",
-                    fallback="Typst footnote; reverse export uses a superscript marker",
-                    reason="python-docx does not expose a footnote writer",
-                    expected_loss="Footnote text is preserved but may not be a native Word footnote",
-                )
+                    if attr(node, "w:customMarkFollows") in {"1", "true", "on"}:
+                        self.warn("custom_footnote_mark", "approximated", f"paragraph:{self.counts['paragraphs']}",
+                                  source_type="footnote", fallback="automatic numbering")
+                    add("", kind="footnote", footnote=Footnote(number=number, blocks=note))
             elif name == "endnoteReference":
                 self.warn(
                     "endnote",

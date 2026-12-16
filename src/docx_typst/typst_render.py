@@ -221,7 +221,7 @@ def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = Fa
     if run.kind == "footnote":
         text = ""
         if run.footnote is not None:
-            text = "\n\n".join(_render_block_text(block) for block in run.footnote.blocks).strip()
+            text = "\n\n".join(render_block(block) for block in run.footnote.blocks).strip()
         return f"#footnote[{text}]"
     if run.kind == "math":
         return f"#docx-math({typst_string(run.text)})"
@@ -765,14 +765,6 @@ def render_document(document: Document, *, explicit_defaults: bool = True) -> st
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _render_block_text(block: Block) -> str:
-    if isinstance(block, Paragraph):
-        return render_runs(block.runs)
-    if isinstance(block, CodeBlock):
-        return typst_escape(block.text)
-    return ""
 
 
 def _indent(text: str, spaces: int) -> str:

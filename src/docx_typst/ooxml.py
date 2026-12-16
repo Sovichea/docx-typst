@@ -691,6 +691,8 @@ def canonical_style_name(name: str | None) -> str | None:
         "list number 2": "List Number 2",
         "list number 3": "List Number 3",
         "caption": "Caption",
+        "footnote text": "Footnote Text",
+        "footnote reference": "Footnote Reference",
         "quote": "Quote",
         "intense quote": "Intense Quote",
         "table grid": "Table Grid",

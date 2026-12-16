@@ -166,7 +166,7 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
             families = {self.model.default_font} | getattr(self, "_script_fonts", set())
             parts = [self.doc.element]
             parts.extend(part.element for part in self.doc.part.related_parts.values()
-                         if hasattr(part, "element") and part.partname.startswith(("/word/header", "/word/footer")))
+                         if hasattr(part, "element") and part.partname.startswith(("/word/header", "/word/footer", "/word/footnotes.xml")))
             for name in self.model.styles:
                 try:
                     parts.append(self.doc.styles[canonical_style_name(name) or name].element)
@@ -637,16 +637,8 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
                 self._image(paragraph, run.image)
             return
         if run.kind == "footnote":
-            marker = paragraph.add_run(f"[{run.text or 'note'}]")
-            marker.font.superscript = True
-            self.model.warn(
-                "footnote_export",
-                "approximated",
-                "output",
-                source_type="footnote",
-                fallback="superscript note text",
-                reason="python-docx has no footnote writer",
-            )
+            from .footnote_writer import write_footnote
+            write_footnote(self, paragraph, run)
             return
         if run.kind == "math":
             text_run = paragraph.add_run(run.text)

@@ -7,7 +7,7 @@ from dataclasses import replace
 import re
 
 from .cross_references import make_reference
-from .model import Document, ImageRef, Run
+from .model import Document, Footnote, ImageRef, Paragraph, Run
 from .typst_syntax import (
     Identifier,
     TypstCall,
@@ -25,6 +25,7 @@ class InlineParser:
         self.location = location
         self.strong_weight = "bold"
         self.raw_fonts: tuple[str, ...] = ()
+        self.parse_blocks = None
 
     def raw_run(self, value: str) -> Run:
         return Run(text=value, code=True, code_fonts=self.raw_fonts)
@@ -307,7 +308,12 @@ class InlineParser:
         if name == "footnote":
             if call.body is None:
                 return False
-            runs.append(Run(kind="footnote", text=call.body.text))
+            blocks = (self.parse_blocks(call.body.text, self.location + ":footnote")
+                      if self.parse_blocks else [Paragraph(runs=self.parse(call.body.text))])
+            for block in blocks:
+                if isinstance(block, Paragraph) and block.style in {None, "Normal"}:
+                    block.style = "Footnote Text"
+            runs.append(Run(kind="footnote", footnote=Footnote(number=0, blocks=blocks)))
             return True
         if name == "docx-math":
             value = call.positional[0] if call.positional else ""
