@@ -423,3 +423,23 @@ For reliable **new Khmer typing** in Word, install the exact selected font
 family on editors' computers. An embedded face can display exported text
 without being available to newly inserted text in every Word configuration.
 Use `--embed-fonts` only when needed and verify the target Word rendering.
+
+
+### Custom paragraph tab stops
+
+For left, right, and centered Word tab stops without leaders, structured
+Typst retains stop positions and inline tab characters. Supply a tuple of
+(position, alignment) pairs in points, and write the inline marker at each
+tab. For example:
+
+```typ
+#docx-para(tab-stops: ((84pt, "left"), (160pt, "center"), (260pt, "right")))[Label#docx-tab()Left#docx-tab()Centered#docx-tab()Right]
+```
+
+Word export writes real editable paragraph tabs, including for header and
+table paragraphs. Import flattens the effective stop list of paragraphs that
+contain tabs, so inherited stops retain their layout even if they become
+explicit. Typst's preview measures each explicit line segment; soft wrapping
+may differ from Word. Decimal and bar stops, negative positions and leaders
+are outside this subset; import reports their approximation. Unstyled tabs
+and the accounting-format helper keep their prior behavior.

@@ -157,7 +157,7 @@ def page_dict(page: PageSetup) -> str:
 # ---------------------------------------------------------------------------
 
 
-def render_runs(runs: Iterable[Run]) -> str:
+def render_runs(runs: Iterable[Run], *, custom_tabs: bool = False) -> str:
     items = list(runs)
     leading, trailing = set(), set()
     for index, run in enumerate(items):
@@ -173,8 +173,11 @@ def render_runs(runs: Iterable[Run]) -> str:
                 if text.strip(" "):
                     break
                 neighbor += step
-    return "".join(render_run(run, keep_leading=i in leading, keep_trailing=i in trailing)
-                   for i, run in enumerate(items))
+    return "".join(
+        "#docx-tab()" if custom_tabs and run.kind == "tab"
+        else render_run(run, keep_leading=i in leading, keep_trailing=i in trailing)
+        for i, run in enumerate(items)
+    )
 
 
 def _script_arguments(model) -> list[str]:
@@ -385,7 +388,7 @@ def render_block(block: Block, indent: int = 0) -> str:
 
 
 def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
-    body = render_runs(paragraph.runs)
+    body = render_runs(paragraph.runs, custom_tabs=bool(paragraph.tab_stops))
     edge = ["word-cell-start: true"] if cell_start else []
     if paragraph.heading_level is not None:
         args = [
@@ -424,6 +427,10 @@ def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
 
 def _paragraph_args(paragraph: Paragraph, *, for_list: bool = False) -> list[str]:
     args: list[str] = []
+    if paragraph.tab_stops:
+        stops = ", ".join(f"({format_number(at)}pt, {typst_string(kind)})"
+                          for at, kind in paragraph.tab_stops)
+        args.append(f"tab-stops: ({stops},)")
     if paragraph.word_line_metrics is not None:
         ascent, descent = paragraph.word_line_metrics
         args.append(f"word-line-metrics: ({ascent:.6f}, {descent:.6f})")

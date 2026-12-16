@@ -79,6 +79,11 @@ class ParagraphMixin:
             )
 
         runs, bookmarks = self._read_inline(paragraph, part, style_id)
+        if any(run.kind == "tab" for run in runs):
+            tab_stops = self._paragraph_tab_stops(
+                paragraph, numbering_level.ppr if numbering_level else None, table_ppr or ())
+            if tab_stops:
+                direct_ppr["tab_stops"] = tab_stops
         blocks: list[Block] = []
         current: list[Run] = []
         for run in runs:
@@ -147,6 +152,43 @@ class ParagraphMixin:
             self.counts["list_items"] += 1
         return blocks
 
+    def _paragraph_tab_stops(
+        self, paragraph: Any, numbering_ppr: Any | None, table_ppr: tuple[Any, ...],
+    ) -> tuple[tuple[float, str], ...]:
+        """Flatten Word's inherited stop list while respecting position overrides."""
+        positions: dict[int, tuple[str, str | None]] = {}
+        for source in reversed(self.styles._ppr_sources(paragraph, numbering_ppr, table_ppr)):
+            tabs = first(source, "./w:tabs")
+            if tabs is None:
+                continue
+            for stop in tabs:
+                if local_name(stop) != "tab":
+                    continue
+                try:
+                    position = int(attr(stop, "w:pos") or "")
+                except ValueError:
+                    continue
+                kind = attr(stop, "w:val") or "left"
+                if kind == "num" and numbering_ppr is source:
+                    # The list writer already locates the generated numbering marker.
+                    continue
+                if kind == "clear":
+                    positions.pop(position, None)
+                else:
+                    positions[position] = (kind, attr(stop, "w:leader"))
+        stops = []
+        for position, (kind, leader) in sorted(positions.items()):
+            if kind in {"left", "right", "center"} and position >= 0:
+                stops.append((position / 20, kind))
+            if (kind not in {"left", "right", "center"} or position < 0
+                    or leader not in {None, "none"}):
+                self.warn(
+                    "custom_tab_stop", "approximated", f"paragraph:{self.counts['paragraphs']}",
+                    source_type="tab stop", fallback="supported stop without a leader, or default tab",
+                    reason="Only nonnegative left, right and center stops without leaders are preserved.",
+                )
+        return tuple(stops)
+
     def _paragraph_block(
         self,
         runs: list[Run],
@@ -185,6 +227,7 @@ class ParagraphMixin:
         return Paragraph(
             runs=runs,
             style=style_name,
+            tab_stops=ppr.get("tab_stops"),
             align=ppr.get("align"),
             list_kind=list_kind,
             list_level=list_level,

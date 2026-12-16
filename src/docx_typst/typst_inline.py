@@ -149,6 +149,9 @@ class InlineParser:
             _apply(inner, font=word)
             runs.extend(inner)
             return True
+        if name == "docx-tab" and not (call.named or call.positional or call.body):
+            runs.append(Run(kind="tab"))
+            return True
         if name == "docx-money":
             runs.extend([Run(text=str(call.arg("symbol", "$"))), Run(kind="money-tab"), Run(text=str(call.positional[0]))])
             return True

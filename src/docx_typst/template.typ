@@ -211,6 +211,56 @@
   }
 })
 
+// A semantic inline marker survives Word conversion; layout measures the
+// adjacent segment instead of substituting a fixed-width gap for the stop.
+#let docx-tab() = metadata("docx-paragraph-tab")
+
+#let docx-layout-tabs(body, stops) = {
+  if stops.len() == 0 { body } else {
+    let pieces = if body.has("children") { body.children } else { (body,) }
+    let lines = ()
+    let segments = ()
+    let segment = []
+    for piece in pieces {
+      if piece.func() == metadata and piece.value == "docx-paragraph-tab" {
+        segments.push(segment)
+        segment = []
+      } else if piece.func() == linebreak {
+        segments.push(segment)
+        lines.push(segments)
+        segments = ()
+        segment = []
+      } else {
+        segment += piece
+      }
+    }
+    segments.push(segment)
+    lines.push(segments)
+    if lines.all(line => line.len() == 1) { body } else {
+      context {
+        let converted = ()
+        for line in lines {
+          let line-body = line.first()
+          let cursor = measure(line-body).width
+          for part in line.slice(1) {
+            let width = measure(part).width
+            let stop = stops.find(s => s.at(0) > cursor)
+            let target = if stop == none { (calc.floor(cursor / 36pt) + 1) * 36pt }
+              else if stop.at(1) == "right" { stop.at(0) - width }
+              else if stop.at(1) == "center" { stop.at(0) - width / 2 }
+              else { stop.at(0) }
+            let start = calc.max(cursor, target)
+            line-body += h(start - cursor) + part
+            cursor = start + width
+          }
+          converted.push(line-body)
+        }
+        converted.join(linebreak())
+      }
+    }
+  }
+}
+
 #let docx-para(
   styles: (:),
   style: "Normal",
@@ -235,6 +285,7 @@
   page-break-before: auto,
   bookmarks: (),
   native-cap-height: auto,
+  tab-stops: (),
   body,
 ) = {
   let spec = docx-spec(styles, style)
@@ -260,7 +311,7 @@
     let hanging = calc.max(0pt, -first-value)
     set par(justify: justify, leading: geometry.gap,
       first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
-    let content = docx-script-style(spec, body)
+    let content = docx-script-style(spec, docx-layout-tabs(body, tab-stops))
     if content == [] { content = text("\u{200B}") }
     if spec.at("underline", default: false) { content = underline(content) }
     if spec.at("strike", default: false) { content = strike(content) }
@@ -312,6 +363,7 @@
   keep-lines: auto,
   page-break-before: auto,
   bookmarks: (),
+  tab-stops: (),
   body,
 ) = {
   let spec = docx-spec(styles, style)
@@ -339,7 +391,7 @@
     let heading-body = heading(level: level, outlined: true, bookmarked: true, {
       set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking, top-edge: geometry.top, bottom-edge: geometry.bottom)
       set par(leading: geometry.gap, first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
-      docx-script-style(spec, body)
+      docx-script-style(spec, docx-layout-tabs(body, tab-stops))
     })
     if before-value > 0pt { v(before-value, weak: not word-cell-start) }
     block(sticky: sticky, breakable: not unbreakable)[
@@ -369,6 +421,7 @@
   left-indent: auto,
   first-line-indent: auto,
   gutter: 4pt,
+  tab-stops: (),
   body,
 ) = {
   let spec = docx-spec(styles, style)
@@ -399,7 +452,7 @@
           align: (right, left),
           gutter: gutter,
           text[#mark],
-          docx-script-style(spec, body),
+          docx-script-style(spec, docx-layout-tabs(body, tab-stops)),
         )
       ]
     ]
