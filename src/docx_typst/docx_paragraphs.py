@@ -154,7 +154,7 @@ class ParagraphMixin:
 
     def _paragraph_tab_stops(
         self, paragraph: Any, numbering_ppr: Any | None, table_ppr: tuple[Any, ...],
-    ) -> tuple[tuple[float, str], ...]:
+    ) -> tuple[tuple[float, str] | tuple[float, str, str], ...]:
         """Flatten Word's inherited stop list while respecting position overrides."""
         positions: dict[int, tuple[str, str | None]] = {}
         for source in reversed(self.styles._ppr_sources(paragraph, numbering_ppr, table_ppr)):
@@ -179,13 +179,13 @@ class ParagraphMixin:
         stops = []
         for position, (kind, leader) in sorted(positions.items()):
             if kind in {"left", "right", "center"} and position >= 0:
-                stops.append((position / 20, kind))
+                stops.append((position / 20, kind, "dot") if leader == "dot" else (position / 20, kind))
             if (kind not in {"left", "right", "center"} or position < 0
-                    or leader not in {None, "none"}):
+                    or leader not in {None, "none", "dot"}):
                 self.warn(
                     "custom_tab_stop", "approximated", f"paragraph:{self.counts['paragraphs']}",
                     source_type="tab stop", fallback="supported stop without a leader, or default tab",
-                    reason="Only nonnegative left, right and center stops without leaders are preserved.",
+                    reason="Only nonnegative left, right and center stops with no leader or a dotted leader are preserved.",
                 )
         return tuple(stops)
 

@@ -477,11 +477,14 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         paragraph = container.add_paragraph(style=style)
         self._paragraph_format(paragraph, block)
         if block.tab_stops is not None:
-            from docx.enum.text import WD_TAB_ALIGNMENT
+            from docx.enum.text import WD_TAB_ALIGNMENT, WD_TAB_LEADER
             alignments = {"left": WD_TAB_ALIGNMENT.LEFT, "right": WD_TAB_ALIGNMENT.RIGHT,
                           "center": WD_TAB_ALIGNMENT.CENTER}
-            for position, alignment in block.tab_stops:
-                paragraph.paragraph_format.tab_stops.add_tab_stop(Pt(position), alignments[alignment])
+            for position, alignment, *leader in block.tab_stops:
+                paragraph.paragraph_format.tab_stops.add_tab_stop(
+                    Pt(position), alignments[alignment],
+                    WD_TAB_LEADER.DOTS if leader else WD_TAB_LEADER.SPACES,
+                )
         elif block.right_tab or any(run.kind == "money-tab" for run in block.runs):
             from docx.enum.text import WD_TAB_ALIGNMENT
             paragraph.paragraph_format.tab_stops.add_tab_stop(

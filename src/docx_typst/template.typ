@@ -217,6 +217,7 @@
 
 #let docx-layout-tabs(body, stops) = {
   if stops.len() == 0 { body } else {
+    let stops = stops.sorted(key: stop => stop.first())
     let pieces = if body.has("children") { body.children } else { (body,) }
     let lines = ()
     let segments = ()
@@ -250,7 +251,16 @@
               else if stop.at(1) == "center" { stop.at(0) - width / 2 }
               else { stop.at(0) }
             let start = calc.max(cursor, target)
-            line-body += h(start - cursor) + part
+            let gap = start - cursor
+            let advance = if stop != none and stop.at(2, default: none) == "dot" and gap > 0pt {
+              let pitch = measure[.].width
+              let count = if pitch > 0pt { int(calc.max(0, calc.floor(gap / pitch) - 1)) } else { 0 }
+              let dots = text("." * count)
+              box(width: gap, h((gap - measure(dots).width) / 2) + dots)
+            } else {
+              h(gap)
+            }
+            line-body += advance + part
             cursor = start + width
           }
           converted.push(line-body)

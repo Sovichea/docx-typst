@@ -427,19 +427,19 @@ Use `--embed-fonts` only when needed and verify the target Word rendering.
 
 ### Custom paragraph tab stops
 
-For left, right, and centered Word tab stops without leaders, structured
-Typst retains stop positions and inline tab characters. Supply a tuple of
-(position, alignment) pairs in points, and write the inline marker at each
-tab. For example:
+For left, right, and centered Word tab stops, structured Typst retains
+stop positions and inline tabs, with optional dotted leaders. Supply
+(position, alignment) or (position, alignment, `"dot"`) tuples, with
+positions in points, and put an inline marker at each tab. For example:
 
 ```typ
-#docx-para(tab-stops: ((84pt, "left"), (160pt, "center"), (260pt, "right")))[Label#docx-tab()Left#docx-tab()Centered#docx-tab()Right]
+#docx-para(tab-stops: ((84pt, "left"), (160pt, "center"), (260pt, "right", "dot")))[Label#docx-tab()Left#docx-tab()Centered#docx-tab()Right]
 ```
 
 Word export writes real editable paragraph tabs, including for header and
 table paragraphs. Import flattens the effective stop list of paragraphs that
 contain tabs, so inherited stops retain their layout even if they become
 explicit. Typst's preview measures each explicit line segment; soft wrapping
-may differ from Word. Decimal and bar stops, negative positions and leaders
+may differ from Word. Decimal and bar stops, negative positions, and non-dotted leaders
 are outside this subset; import reports their approximation. Unstyled tabs
 and the accounting-format helper keep their prior behavior.

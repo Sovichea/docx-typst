@@ -428,8 +428,10 @@ def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
 def _paragraph_args(paragraph: Paragraph, *, for_list: bool = False) -> list[str]:
     args: list[str] = []
     if paragraph.tab_stops:
-        stops = ", ".join(f"({format_number(at)}pt, {typst_string(kind)})"
-                          for at, kind in paragraph.tab_stops)
+        stops = ", ".join(
+            "(" + ", ".join([f"{format_number(at)}pt", typst_string(kind), *(typst_string(value) for value in leader)]) + ")"
+            for at, kind, *leader in paragraph.tab_stops
+        )
         args.append(f"tab-stops: ({stops},)")
     if paragraph.word_line_metrics is not None:
         ascent, descent = paragraph.word_line_metrics

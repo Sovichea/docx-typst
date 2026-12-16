@@ -336,16 +336,17 @@ class BlockBuilderMixin:
         if "tab-stops" in call.named:
             stops = call.arg("tab-stops")
             if isinstance(stops, list) and all(
-                isinstance(stop, list) and len(stop) == 2
+                isinstance(stop, list) and len(stop) in (2, 3)
                 and isinstance(stop[0], UnitValue) and stop[0].unit in {"pt", "in", "mm", "cm"}
                 and 0 <= stop[0].to_pt() < float("inf")
                 and stop[1] in ("left", "right", "center")
+                and (len(stop) == 2 or stop[2] == "dot")
                 for stop in stops
             ):
-                paragraph.tab_stops = tuple((stop[0].to_pt(), stop[1]) for stop in stops)
+                paragraph.tab_stops = tuple((stop[0].to_pt(), *stop[1:]) for stop in stops)
             else:
                 self._visible_loss("paragraph_tab_stops", location, call,
-                                   "tab stops require absolute lengths and left, right, or center alignment")
+                                   "tab stops require absolute lengths, left/right/center alignment, and optionally a dot leader")
         style_spec = self.document.styles.get(style)
         if style_spec is not None:
             paragraph.align = style_spec.align
