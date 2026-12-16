@@ -380,6 +380,12 @@ class BaseDocxReader:
             for key in (
                 "font",
                 "east_asia_font",
+                "complex_script_font",
+                "complex_script_size",
+                "complex_script_bold",
+                "complex_script_italic",
+                "complex_script_language",
+                "force_complex_script",
                 "size",
                 "bold",
                 "italic",

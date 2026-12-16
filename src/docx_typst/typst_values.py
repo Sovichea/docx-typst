@@ -51,7 +51,9 @@ def stroke_value(value: Any) -> str:
 
 
 def style_from_spec(name: str, spec: dict[str, Any]) -> StyleDef:
-    style = StyleDef(name=name)
+    from .complex_script import read_script_options
+    script = read_script_options(spec.get, length_to_pt)
+    style = StyleDef(name=name, **script)
     style.based_on = string_value(spec.get("based-on"))
     style.next_style = string_value(spec.get("next-style"))
     font = spec.get("font")

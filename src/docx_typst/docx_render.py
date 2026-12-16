@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 from lxml import etree
 
+from .complex_script import explicit_script_style, khmer_runs, write_script_properties
 from .docx_page_writer import PageWriterMixin
 from .docx_table_writer import TableWriterMixin
 from .flow_spacing import FlowSpacingMixin
@@ -258,14 +260,21 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         if spec.word_font or spec.font:
             rpr = style.element.get_or_add_rPr()
             rfonts = rpr.get_or_add_rFonts()
-            for attr_name in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+            for attr_name in ("asciiTheme", "hAnsiTheme"):
                 rfonts.attrib.pop(qn("w:" + attr_name), None)
         if spec.east_asia_font:
             rpr = style.element.get_or_add_rPr()
             fonts = rpr.get_or_add_rFonts()
+            fonts.attrib.pop(qn("w:eastAsiaTheme"), None)
             fonts.set(qn("w:eastAsia"), spec.east_asia_font)
         if spec.size is not None:
             font.size = Pt(spec.size)
+        if explicit_script_style(spec):
+            write_script_properties(style.element, face=spec.complex_script_font,
+                                    size=spec.complex_script_size,
+                                    bold=spec.complex_script_bold if spec.complex_script_bold is not None else spec.bold,
+                                    italic=spec.complex_script_italic if spec.complex_script_italic is not None else spec.italic,
+                                    locale=spec.complex_script_language, force=spec.force_complex_script)
         if spec.bold is not None:
             font.bold = spec.bold
         if spec.weight:
@@ -565,7 +574,30 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
 
     # -- runs ------------------------------------------------------------
 
-    def _run(self, paragraph: Any, run: Run) -> None:
+    def _scripted_style(self, paragraph: Any, *, require_face: bool = False) -> bool:
+        styles = self.model.styles
+        name = getattr(paragraph.style, "name", None) or "Normal"
+        seen = set()
+        while name and name not in seen:
+            seen.add(name)
+            spec = styles.get(name)
+            if spec and (spec.complex_script_font if require_face else explicit_script_style(spec)):
+                return True
+            name = (spec.based_on if spec else None) or ("Normal" if name != "Normal" else None)
+        return False
+
+    def _run(self, paragraph: Any, run: Run, *, split_script: bool = True) -> None:
+        if (split_script and run.kind == "text" and not run.code and run.force_complex_script is None
+                and (run.complex_script_font or self._scripted_style(paragraph, require_face=True))):
+            spans = khmer_runs(run.text)
+            if any(is_khmer for _, is_khmer in spans):
+                # Word's Khmer export does not reliably pick szCs for a
+                # mixed run, even when it shows the right font in Styles.
+                # Never force Latin text or translate the existing bidi order.
+                for piece, is_khmer in spans:
+                    self._run(paragraph, replace(run, text=piece, force_complex_script=True if is_khmer else None),
+                              split_script=False)
+                return
         if run.kind == "text" and not run.text.strip() and not run.explicit_spaces:
             if paragraph._p.xpath("./w:r[last()]/w:br"):
                 return
@@ -627,21 +659,28 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
             family = selected or run._parent.style.font.name or self.model.default_font
             font.name = weight_face(family, model.weight)
             font.bold = False
-        if selected and any("\u1780" <= c <= "\u17ff" for c in model.text):
-            self._script_fonts = getattr(self, "_script_fonts", set()) | {selected}
-            fonts = run._r.get_or_add_rPr().get_or_add_rFonts()
-            fonts.set(qn("w:cs"), selected)
-            fonts.set(qn("w:eastAsia"), selected)
-            fonts.set(qn("w:hint"), "cs")
+        has_khmer = any("\u1780" <= c <= "\u17ff" for c in model.text)
+        scripted_style = self._scripted_style(run._parent)
+        explicit = explicit_script_style(model)
+        if explicit or scripted_style:
+            write_script_properties(run._r, face=model.complex_script_font,
+                                    size=model.complex_script_size,
+                                    bold=model.complex_script_bold if model.complex_script_bold is not None else model.bold,
+                                    italic=model.complex_script_italic if model.complex_script_italic is not None else model.italic,
+                                    locale=model.complex_script_language, force=model.force_complex_script)
+        elif selected and has_khmer:
+            # Keep existing Khmer-only explicit runs compatible without
+            # forcing Latin text in a mixed run into the complex-script slot.
+            pure_khmer = not any(c.isalnum() and not "\u1780" <= c <= "\u17ff" for c in model.text)
             size = model.size or (run._parent.style.font.size.pt if run._parent.style.font.size else self.model.default_size)
-            complex_size = OxmlElement("w:szCs")
-            complex_size.set(qn("w:val"), str(round(size * 2)))
-            run._r.get_or_add_rPr().append(complex_size)
-            script = OxmlElement("w:cs")
-            run._r.get_or_add_rPr().append(script)
-            language = OxmlElement("w:lang")
-            language.set(qn("w:bidi"), "km-KH")
-            run._r.get_or_add_rPr().append(language)
+            self._script_fonts = getattr(self, "_script_fonts", set()) | {selected}
+            write_script_properties(run._r, face=selected, size=size, locale="km-KH",
+                                    force=True if pure_khmer else None,
+                                    bold=model.bold, italic=model.italic)
+            fonts = run._r.get_or_add_rPr().get_or_add_rFonts()
+            if pure_khmer:
+                fonts.set(qn("w:eastAsia"), selected)
+                fonts.set(qn("w:hint"), "cs")
         if model.italic is not None:
             font.italic = model.italic
         if model.underline is not None:

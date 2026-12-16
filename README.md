@@ -292,6 +292,11 @@ the project. The conversion report records the policy used.
 
 ### Optional font extraction (Word to Typst)
 
+For mixed Latin and Khmer documents, use explicit `complex-script-font`
+and `complex-script-size` settings alongside each affected Word style's Latin
+font and size. See [the bilingual authoring example](docs/supported-subset.md#separate-latin-and-khmer-typography).
+Install the chosen Khmer family on computers where staff will type new text.
+
 Run `docx-to-typst quotation.docx --output restored --extract-fonts`
 (or `docx-typst to-typst` with the same options). Whole editable faces are
 saved under `restored/assets/fonts`; review the report for restricted,

@@ -386,3 +386,40 @@ and are not inserted into the new entrypoint. Reconstructed static artwork
 uses the image embedded in Word when available, rather than reevaluating
 a recovered expression that may depend on an absent local variable. The
 original editable artwork remains available through exact source restoration.
+
+### Separate Latin and Khmer typography
+
+In a structured project, set independent Word font and size slots in
+`docx-styles` for each paragraph style that needs them. For example:
+
+```typst
+#let docx-styles = (
+  "Normal": (
+    font: "DM Sans", size: 11pt,
+    complex-script-font: "Noto Serif Khmer", complex-script-size: 13pt,
+    complex-script-language: "km-KH",
+  ),
+)
+```
+
+Use explicit 0.5 pt increments. `complex-script-bold` and
+`complex-script-italic` optionally set the separate Word style flags. To
+override them in inline content, use
+`#docx-script-text(complex-script-font: "Noto Serif Khmer", complex-script-size: 14pt)[...]`
+from the project template. Complex-script language selects a language, not
+right-to-left direction. The optional `force-complex-script` flag is for an
+entire explicitly scoped run or style, not an ordinary mixed paragraph.
+
+DOCX reconstruction preserves explicit font and size slots independently,
+including direct overrides (effective formatting from character styles is
+materialized as run properties). On export, existing Khmer clusters under a
+configured face are written as dedicated complex-script runs, while Latin
+remains in its own font and size. The structured Typst preview targets Khmer
+clusters; it is not a universal Word shaping or bidirectional-layout emulator.
+For style inheritance in newly authored Typst previews, state the desired
+Khmer pair explicitly in every heading or named style that uses it.
+
+For reliable **new Khmer typing** in Word, install the exact selected font
+family on editors' computers. An embedded face can display exported text
+without being available to newly inserted text in every Word configuration.
+Use `--embed-fonts` only when needed and verify the target Word rendering.

@@ -64,6 +64,12 @@ class StyleDef:
     next_style: str | None = None
     font: str | None = None
     east_asia_font: str | None = None
+    complex_script_font: str | None = None
+    complex_script_size: float | None = None
+    complex_script_bold: bool | None = None
+    complex_script_italic: bool | None = None
+    complex_script_language: str | None = None
+    force_complex_script: bool | None = None
     word_font: str | None = None
     typst_font: str | None = None
     size: float | None = None
@@ -104,6 +110,12 @@ class StyleDef:
             "next_style",
             "font",
             "east_asia_font",
+            "complex_script_font",
+            "complex_script_size",
+            "complex_script_bold",
+            "complex_script_italic",
+            "complex_script_language",
+            "force_complex_script",
             "word_font",
             "size",
             "bold",
@@ -186,6 +198,12 @@ class Run:
     highlight: str | None = None
     font: str | None = None
     east_asia_font: str | None = None
+    complex_script_font: str | None = None
+    complex_script_size: float | None = None
+    complex_script_bold: bool | None = None
+    complex_script_italic: bool | None = None
+    complex_script_language: str | None = None
+    force_complex_script: bool | None = None
     typst_font: str | None = None
     size: float | None = None
     code: bool = False
@@ -216,6 +234,12 @@ class Run:
                 self.highlight,
                 self.font,
                 self.size,
+                self.complex_script_font,
+                self.complex_script_size,
+                self.complex_script_bold,
+                self.complex_script_italic,
+                self.complex_script_language,
+                self.force_complex_script,
             )
         ) or self.code or self.link is not None or self.anchor is not None or self.style_name is not None
 

@@ -106,6 +106,7 @@ def style_entry(name: str, spec: StyleDef) -> str:
         fields.append(f"page-break-before: {_bool(spec.page_break_before)}")
     if spec.outline_level is not None:
         fields.append(f"outline-level: {spec.outline_level}")
+    fields.extend(_script_arguments(spec))
     content = ", ".join(fields)
     return f"  {typst_string(name)}: ({content}),"
 
@@ -176,7 +177,29 @@ def render_runs(runs: Iterable[Run]) -> str:
                    for i, run in enumerate(items))
 
 
+def _script_arguments(model) -> list[str]:
+    from .complex_script import SCRIPT_OPTIONS
+    args = []
+    for name, field in SCRIPT_OPTIONS:
+        value = getattr(model, field)
+        if value is None:
+            continue
+        if isinstance(value, bool):
+            value = _bool(value)
+        elif isinstance(value, str):
+            value = typst_string(value)
+        else:
+            value = format_length(value)
+        args.append(f"{name}: {value}")
+    return args
+
+
 def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = False) -> str:
+    script_args = _script_arguments(run)
+    if script_args:
+        # Nested structured bodies trim ordinary boundary whitespace.
+        # Preserve authored spaces along a script-run boundary explicitly.
+        keep_leading = keep_trailing = True
     if run.link:
         from dataclasses import replace
         run = replace(run, color=run.color or "#0563C1",
@@ -237,6 +260,8 @@ def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = Fa
         content = f"#text({', '.join(text_args)})[{content}]"
     if run.typst_font and run.font:
         content = f"#docx-font-view(word: {typst_string(run.font)}, render: {typst_string(run.typst_font)})[{content}]"
+    if script_args:
+        content = f"#docx-script-text({', '.join(script_args)})[{content}]"
     if run.highlight:
         content = f"#highlight(fill: rgb({typst_string(run.highlight)}))[{content}]"
     if run.bold and run.italic:

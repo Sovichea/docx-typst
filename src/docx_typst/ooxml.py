@@ -506,20 +506,46 @@ class StyleResolver:
             return None
 
         result: dict[str, Any] = {}
+        def latin_family(fonts):
+            return (attr(fonts, "w:ascii") or attr(fonts, "w:hAnsi")
+                    or self.theme.font(attr(fonts, "w:asciiTheme"))
+                    or self.theme.font(attr(fonts, "w:hAnsiTheme")))
+
         fonts = pick("./w:rFonts")
-        if fonts is not None:
-            font = (
-                fonts.get(qn("w:ascii"))
-                or fonts.get(qn("w:hAnsi"))
-                or self.theme.font(fonts.get(qn("w:asciiTheme")))
-                or self.theme.font(fonts.get(qn("w:hAnsiTheme")))
-            )
-            east_asia = fonts.get(qn("w:eastAsia")) or self.theme.font(fonts.get(qn("w:eastAsiaTheme")))
-            if font:
-                result["font"] = font
-            if east_asia and east_asia != font:
-                result["east_asia_font"] = east_asia
+        font = latin_family(fonts)
+        east_asia = attr(fonts, "w:eastAsia") or self.theme.font(attr(fonts, "w:eastAsiaTheme"))
+        # Resolve the complex-script slot independently. When a named
+        # script face is present, also recover an inherited Latin family
+        # that Word collapsed while retaining an unrelated rFonts slot.
+        for source in sources:
+            script_fonts = first(source, "./w:rFonts")
+            if script_fonts is None:
+                continue
+            theme = attr(script_fonts, "w:cstheme") or attr(script_fonts, "w:csTheme")
+            literal = attr(script_fonts, "w:cs")
+            face = (self.theme.fonts.get(theme) if theme else None) or literal
+            if face:
+                result["complex_script_font"] = face
+                if not font and literal:
+                    font = next((f for source in sources
+                                 if (f := latin_family(first(source, "./w:rFonts")))), None)
+                break
+        if font:
+            result["font"] = font
+        if east_asia and east_asia != font:
+            result["east_asia_font"] = east_asia
+        complex_size = pick("./w:szCs")
+        if complex_size is not None:
+            result["complex_script_size"] = half_points(attr(complex_size, "w:val"))
+        for source in sources:
+            locale = attr(first(source, "./w:lang"), "w:bidi")
+            if locale:
+                result["complex_script_language"] = locale
+                break
         for key, name in (
+            ("force_complex_script", "cs"),
+            ("complex_script_bold", "bCs"),
+            ("complex_script_italic", "iCs"),
             ("bold", "b"),
             ("italic", "i"),
             ("small_caps", "smallCaps"),

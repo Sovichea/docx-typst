@@ -1,4 +1,4 @@
-ï»¿// Minimal, neutral document primitives used by generated docx-typst projects.
+﻿ï»¿// Minimal, neutral document primitives used by generated docx-typst projects.
 // Import with: #import "template.typ": *
 //
 // The module intentionally implements a static subset. It does not evaluate
@@ -13,6 +13,36 @@
 #let docx-font-view(word: none, render: none, body) = {
   if render != none { text(font: render, body) } else { body }
 }
+
+// Word preserves the explicit slots. The Typst preview handles Khmer
+// clusters as a single match without forcing the Latin text to use them.
+#let docx-script-text(
+  complex-script-font: none, complex-script-size: none,
+  complex-script-bold: none, complex-script-italic: none,
+  complex-script-language: none, force-complex-script: false,
+  body,
+) = {
+  let settings = (:)
+  if complex-script-font != none { settings.insert("font", complex-script-font) }
+  if complex-script-size != none { settings.insert("size", complex-script-size) }
+  if complex-script-bold != none { settings.insert("weight", if complex-script-bold { "bold" } else { "regular" }) }
+  if complex-script-italic != none { settings.insert("style", if complex-script-italic { "italic" } else { "normal" }) }
+  if settings.len() == 0 { body }
+  else if force-complex-script { text(..settings, body) }
+  else {
+    show regex("[ក-៿᧠-᧿]+"): found => text(..settings, found)
+    body
+  }
+}
+
+#let docx-script-style(spec, body) = docx-script-text(
+  complex-script-font: spec.at("complex-script-font", default: none),
+  complex-script-size: spec.at("complex-script-size", default: none),
+  complex-script-bold: spec.at("complex-script-bold", default: none),
+  complex-script-italic: spec.at("complex-script-italic", default: none),
+  force-complex-script: spec.at("force-complex-script", default: false),
+  body,
+)
 
 // Preview-only spacing. Reverse conversion reconstructs ordinary spaces,
 // ignoring the visual font and fixed advance.
@@ -230,7 +260,7 @@
     let hanging = calc.max(0pt, -first-value)
     set par(justify: justify, leading: geometry.gap,
       first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
-    let content = body
+    let content = docx-script-style(spec, body)
     if content == [] { content = text("\u{200B}") }
     if spec.at("underline", default: false) { content = underline(content) }
     if spec.at("strike", default: false) { content = strike(content) }
@@ -309,7 +339,7 @@
     let heading-body = heading(level: level, outlined: true, bookmarked: true, {
       set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking, top-edge: geometry.top, bottom-edge: geometry.bottom)
       set par(leading: geometry.gap, first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
-      body
+      docx-script-style(spec, body)
     })
     if before-value > 0pt { v(before-value, weak: not word-cell-start) }
     block(sticky: sticky, breakable: not unbreakable)[
@@ -369,7 +399,7 @@
           align: (right, left),
           gutter: gutter,
           text[#mark],
-          body,
+          docx-script-style(spec, body),
         )
       ]
     ]

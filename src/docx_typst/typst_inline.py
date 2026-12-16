@@ -133,6 +133,14 @@ class InlineParser:
 
     def _call(self, call: TypstCall, runs: list[Run]) -> bool:
         name = call.name
+        if name == "docx-script-text":
+            from .complex_script import read_script_options
+            if call.body is None:
+                return False
+            inner = self.parse(call.body.text)
+            _apply(inner, **read_script_options(call.arg, length_to_pt))
+            runs.extend(inner)
+            return True
         if name == "docx-font-view":
             word = call.arg("word")
             if not isinstance(word, str) or call.body is None:
@@ -401,6 +409,12 @@ def _same_format(left: Run, right: Run) -> bool:
         "highlight",
         "font",
         "east_asia_font",
+        "complex_script_font",
+        "complex_script_size",
+        "complex_script_bold",
+        "complex_script_italic",
+        "complex_script_language",
+        "force_complex_script",
         "size",
         "code",
         "code_fonts",
