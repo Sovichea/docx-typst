@@ -7,6 +7,7 @@ import re
 from unicodedata import name as _unicode_name
 from typing import Any, Iterable
 
+from .cross_references import make_reference, parse_reference, whole_paragraph_bookmark
 from .docx_reader import _diff, _heading_level
 from .model import Block, ImageBlock, PageBreak, Paragraph, Run
 from .ooxml import attr, first, local_name, relationship_target
@@ -311,6 +312,29 @@ class ParagraphMixin:
 
             if command == "PAGEREF" and "_dxt_document_end" in instruction:
                 return page_field("NUMPAGES_PADDED" if '"00"' in instruction else "NUMPAGES")
+            reference = parse_reference(instruction)
+            if reference and reference[0] == "text":
+                # Reconstructing a partial/overlapping range as a paragraph
+                # bookmark would silently change the field at its next update.
+                _, target, _ = reference
+                scope = whole_paragraph_bookmark(part.element, target)
+                if scope is None and part is not self.docx.part:
+                    scope = whole_paragraph_bookmark(self.docx.element, target)
+                if scope is False:
+                    self.warn(
+                        "partial_ref_bookmark", "approximated",
+                        f"paragraph:{self.counts['paragraphs']}",
+                        source_type="Word REF field",
+                        fallback="cached field result emitted as text",
+                        reason="the bookmark does not cover a single whole paragraph",
+                        expected_loss="The field becomes static text",
+                    )
+                    return result or [Run(text=instruction)]
+            if reference:
+                text = "".join(run.text for run in result)
+                first_run = next((run for run in result if run.kind == "text" and run.text), Run())
+                self.counts["fields"] += 1
+                return [replace(first_run, kind="field", field=make_reference(*reference), text=text)]
             if command in {"PAGE", "NUMPAGES", "SECTIONPAGES"}:
                 self.counts["fields"] += 1
                 return page_field(command)
@@ -427,7 +451,7 @@ class ParagraphMixin:
                     runs.extend(finish_field(state))
                 elif name == "bookmarkStart":
                     bookmark = attr(node, "w:name")
-                    if bookmark and not bookmark.startswith("_"):
+                    if bookmark and (not bookmark.startswith("_") or re.fullmatch(r"_Ref[0-9]{1,36}", bookmark)):
                         bookmarks.append(bookmark)
                 elif name in {"commentRangeStart", "commentRangeEnd", "commentReference"}:
                     self.warn(

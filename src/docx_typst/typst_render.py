@@ -226,10 +226,17 @@ def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = Fa
     if run.kind == "math":
         return f"#docx-math({typst_string(run.text)})"
     if run.kind == "field":
+        from .cross_references import parse_reference
+        reference = parse_reference(run.field or "")
         helper = {"PAGE": "docx-page-number", "NUMPAGES": "docx-page-count",
                   "SECTIONPAGES": "docx-page-count", "PAGE_PADDED": "docx-page-number-padded",
                   "NUMPAGES_PADDED": "docx-page-count-padded"}.get(run.field)
-        content = f"#{helper}()" if helper else f"#docx-field({typst_string(run.field or '')})"
+        if reference:
+            kind, target, hyperlink = reference
+            content = (f"#docx-cross-ref({typst_string(target)}, kind: {typst_string(kind)}, "
+                       f"hyperlink: {_bool(hyperlink)}, cached: {typst_string(run.text)})")
+        else:
+            content = f"#{helper}()" if helper else f"#docx-field({typst_string(run.field or '')})"
     else:
         if not run.text:
             return ""

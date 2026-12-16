@@ -6,6 +6,7 @@ from typing import Any
 from dataclasses import replace
 import re
 
+from .cross_references import make_reference
 from .model import Document, ImageRef, Run
 from .typst_syntax import (
     Identifier,
@@ -326,6 +327,14 @@ class InlineParser:
                     else "NUMPAGES_PADDED",
                 )
             )
+            return True
+        if name == "docx-cross-ref":
+            target = value_text(call.positional[0] if call.positional else "")
+            kind = value_text(call.arg("kind", "text"))
+            code = make_reference(kind, target, call.arg("hyperlink", False) is True)
+            if code is None:
+                return False
+            runs.append(Run(kind="field", field=code, text=value_text(call.arg("cached", ""))))
             return True
         if name == "docx-field":
             runs.append(Run(kind="field", field=value_text(call.positional[0] if call.positional else "")))

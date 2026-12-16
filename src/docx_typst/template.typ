@@ -68,6 +68,16 @@
   [#metadata(none)#label(name)]
 }
 
+#let docx-cross-ref(name, kind: "text", hyperlink: false, cached: "") = context {
+  let destination = label(name)
+  let targets = query(destination)
+  if targets.len() == 0 { text(cached) } else {
+    let value = if kind == "page" { str(counter(page).at(targets.first().location()).first()) }
+                else { cached }
+    if hyperlink { link(destination, text(value)) } else { text(value) }
+  }
+}
+
 #let docx-anchor-link(name, body) = {
   link(label(name))[#body]
 }

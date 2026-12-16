@@ -464,3 +464,22 @@ sequences feed the other two lists. In Word, update the fields to populate
 the lists and refresh page numbers after editing. List entries use real
 dotted leaders, not typed periods. Typst calculates its own list pagination.
 Existing plain image captions are not silently renumbered.
+
+
+### Bookmark cross-references
+
+To reference text or a page, put a Word-compatible bookmark on a heading,
+paragraph or numbered caption, and use an inline cross-reference:
+
+```typ
+#docx-heading(level: 2, bookmarks: ("Methods",))[Methods]
+#docx-caption(kind: "figure", bookmarks: ("SitePlan",))[Site plan]
+#docx-para()[See #docx-cross-ref("Methods", cached: "Methods") and the site
+plan on page #docx-cross-ref("SitePlan", kind: "page").]
+```
+
+Word exports REF or PAGEREF fields and updates them from the actual target.
+The Typst preview uses the supplied cached text for text references and
+computes page references from the target. Only whole-paragraph text and page
+references are preserved natively. Number-only references, arbitrary
+partial bookmark ranges, and other field switches are not in this subset.

@@ -762,12 +762,22 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
 
     def _field(self, paragraph: Any, model: Run) -> None:
         field = OxmlElement("w:fldSimple")
+        from .cross_references import parse_reference
         name = model.field or "PAGE"
+        reference = parse_reference(name)
         padded = name.endswith("_PADDED")
         if padded:
             name = name[: -len("_PADDED")]
         target = "PAGEREF _dxt_document_end" if name == "NUMPAGES" else name
         instruction = f' {target} \\# "00" ' if padded else f" {target} "
+        if reference:
+            field.set(qn("w:instr"), instruction)
+            field.set(qn("w:dirty"), "true")
+            run = paragraph.add_run(model.text)
+            self._format_run(run, model)
+            paragraph._p.append(field)
+            field.append(run._r)
+            return
         if any(getattr(model, key) is not None for key in ("font", "size", "color", "bold", "italic", "underline")):
             # Word rebuilds simple fields during updates. CHARFORMAT uses the
             # instruction's first character, so style code and delimiters too.
