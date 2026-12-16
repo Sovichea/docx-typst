@@ -185,6 +185,7 @@
     page-settings.insert("footer", if footer-distance == none { footer } else { docx-footer(footer-distance, footer) })
   }
   set std.page(..page-settings)
+  set footnote.entry(indent: 0pt)
   // Stable compatibility baseline. Resolved Word styles still override it
   // inside docx-para/docx-heading; don't inherit caller or compiler defaults.
   let text-baseline = (font: "Calibri", size: 11pt, fill: black, weight: "regular", style: "normal",
@@ -217,6 +218,29 @@
       let upper = if target != none { calc.max(asc, target - desc) } else { asc }
       let lower = if factor != none { desc + (factor - 1) * edge.at(2) } else { desc }
       std.align(docx-align(align-name), text(top-edge: upper, bottom-edge: -lower, line))
+    }))
+  }
+})
+
+// An authored Typst paragraph may not carry measured Word font edges.
+// For unwrapped explicit lines, measure actual styled runs so the minimum
+// is applied to first/last lines too, without shrinking tall text or art.
+#let docx-minimum-lines(body, align-name, target) = layout(region => {
+  let lines = ([],)
+  let pieces = if body.func() == [].func() { body.children } else { (body,) }
+  for piece in pieces {
+    if piece.func() == linebreak { lines.push([]) }
+    else { lines.last() += piece }
+  }
+  let plain(piece) = (piece.func() in (text, linebreak) or
+    (piece.has("styles") and piece.has("child") and piece.child.func() == text))
+  if pieces.any(piece => not plain(piece)) or lines.any(line => measure(line).width > region.width) {
+    std.align(docx-align(align-name), body)
+  } else {
+    stack(dir: ttb, spacing: 0pt, ..lines.map(line => {
+      let asc = measure(text(top-edge: "ascender", bottom-edge: "baseline", line)).height
+      let desc = measure(text(top-edge: "baseline", bottom-edge: "descender", line)).height
+      std.align(docx-align(align-name), text(top-edge: calc.max(asc, target - desc), bottom-edge: -desc, line))
     }))
   }
 })
@@ -306,6 +330,7 @@
   bookmarks: (),
   native-cap-height: auto,
   tab-stops: (),
+  footnote-first: false,
   body,
 ) = {
   let spec = docx-spec(styles, style)
@@ -329,8 +354,6 @@
   docx-line-layout(spec, font, size, weight, font-style, line-spacing-rule, leading, line-spacing, line-spacing-pt, geometry => {
     set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking, top-edge: geometry.top, bottom-edge: geometry.bottom)
     let hanging = calc.max(0pt, -first-value)
-    set par(justify: justify, leading: geometry.gap,
-      first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
     let content = docx-script-style(spec, docx-layout-tabs(body, tab-stops))
     if content == [] { content = text("\u{200B}") }
     if spec.at("underline", default: false) { content = underline(content) }
@@ -340,26 +363,38 @@
     if bookmarks.len() > 0 {
       for name in bookmarks { docx-anchor(name) }
     }
-    if not word-block-spacing and before-value > 0pt { v(before-value, weak: not word-cell-start) }
-    block(
-      sticky: sticky,
-      breakable: not unbreakable,
-      width: 100%,
-      ..(if word-block-spacing { (above: before-value, below: after-value) } else { (:) }),
-    )[
-      #pad(left: left-value - hanging, right: right-value)[
-        #let mode = if line-spacing-rule != auto { line-spacing-rule } else { spec.at("line-spacing-rule", default: none) }
-        #let target = if line-spacing-pt != auto { line-spacing-pt } else { spec.at("line-spacing-pt", default: none) }
-        #let factor = if line-spacing != auto { line-spacing } else { spec.at("line-spacing", default: none) }
-        #let use-edges = not justify and first-value == 0pt and leading == auto and spec.at("leading", default: none) == none
-        #if use-edges and word-at-least-edges.len() > 0 and mode == "at-least" and target != none {
-          docx-explicit-lines(content, align-name, word-at-least-edges, target: target)
-        } else if (use-edges and word-multiple-edges.len() > 0 and mode == "multiple" and factor != none and factor >= 1) {
-          docx-explicit-lines(content, align-name, word-multiple-edges, factor: factor)
-        } else { std.align(docx-align(align-name), content) }
+    // Word places the note number and the first text on the same line.
+    // Only use inline flow for standard geometry; preserve explicit
+    // nonstandard paragraph alignment/indents through the block path.
+    if (footnote-first and left-value == 0pt and right-value == 0pt and first-value == 0pt
+      and align-name == "left" and before-value == 0pt and not break-before) {
+      text("\u{a0}") + content
+    } else {
+      set par(justify: justify, leading: geometry.gap,
+        first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
+      if not word-block-spacing and before-value > 0pt { v(before-value, weak: not word-cell-start) }
+      block(
+        sticky: sticky,
+        breakable: not unbreakable,
+        width: 100%,
+        ..(if word-block-spacing { (above: before-value, below: after-value) } else { (:) }),
+      )[
+        #pad(left: left-value - hanging, right: right-value)[
+          #let mode = if line-spacing-rule != auto { line-spacing-rule } else { spec.at("line-spacing-rule", default: none) }
+          #let target = if line-spacing-pt != auto { line-spacing-pt } else { spec.at("line-spacing-pt", default: none) }
+          #let factor = if line-spacing != auto { line-spacing } else { spec.at("line-spacing", default: none) }
+          #let use-edges = not justify and first-value == 0pt and leading == auto and spec.at("leading", default: none) == none
+          #if use-edges and word-at-least-edges.len() > 0 and mode == "at-least" and target != none {
+            docx-explicit-lines(content, align-name, word-at-least-edges, target: target)
+          } else if use-edges and mode == "at-least" and target != none {
+            docx-minimum-lines(content, align-name, target)
+          } else if (use-edges and word-multiple-edges.len() > 0 and mode == "multiple" and factor != none and factor >= 1) {
+            docx-explicit-lines(content, align-name, word-multiple-edges, factor: factor)
+          } else { std.align(docx-align(align-name), content) }
+        ]
       ]
-    ]
-    if not word-block-spacing and after-value > 0pt { v(after-value) }
+      if not word-block-spacing and after-value > 0pt { v(after-value) }
+    }
   }, word-metrics: word-line-metrics, exact-baseline: word-exact-baseline)
 }
 
@@ -480,12 +515,61 @@
   }, word-metrics: word-line-metrics)
 }
 
-#let docx-generated-list(kind: "contents", depth: 3) = {
+// An outline entry owns its formatting. In particular, strip the heading
+// container's style, rather than inheriting the title's font and colour.
+#let docx-outline-entry-style(styles, name, level) = {
+  let normal = docx-spec(styles, "Normal")
+  let entry = (:)
+  let key = styles.keys().find(k => lower(k) == lower(name))
+  if key != none { entry = styles.at(key) }
+  let size = entry.at("size", default: normal.at("size", default: text.size))
+  (
+    font: normal.at("typst-font", default: normal.at("font", default: text.font)),
+    size: size,
+    fill: normal.at("fill", default: black),
+    bold: false, italic: false,
+    before: 0pt, after: 0pt, left-indent: (level - 1) * 11pt,
+    right-indent: 0pt, first-line-indent: 0pt,
+    line-spacing-rule: "exact", line-spacing-pt: calc.max(16pt, size * 1.4),
+  ) + entry
+}
+
+#let docx-outline-unstyle(body) = {
+  let plain = body
+  while plain.has("child") and plain.has("styles") { plain = plain.child }
+  plain
+}
+
+#let docx-generated-list(styles: (:), kind: "contents", depth: 3) = {
   let target = if kind == "contents" { heading } else {
     figure.where(kind: if kind == "figures" { "docx-figure" } else { "docx-table" })
   }
-  set outline.entry(fill: repeat[.])
-  outline(title: none, target: target, depth: depth)
+  show outline.entry: it => context {
+    let level = if kind == "contents" { it.level } else { 1 }
+    let name = if kind == "contents" { "TOC " + str(level) } else { "Table of Figures" }
+    let spec = docx-outline-entry-style(styles, name, level)
+    let font = spec.at("typst-font", default: spec.font)
+    let weight = spec.at("weight", default: if spec.bold { "bold" } else { "regular" })
+    let font-style = if spec.italic { "italic" } else { "normal" }
+    let body = docx-outline-unstyle(it.body())
+    let prefix = it.prefix()
+    let sep = if it.element.func() == figure { it.element.caption.separator } else { [ ] }
+    let label = if prefix == none { body } else { prefix + sep + body }
+    let entry = label + box(width: 1fr, repeat[.]) + it.page()
+    docx-line-layout(spec, font, spec.size, weight, font-style, auto, auto, auto, auto, geometry => {
+      set text(font: font, size: spec.size, weight: weight, style: font-style, fill: spec.fill,
+        tracking: spec.at("tracking", default: 0pt), top-edge: geometry.top, bottom-edge: geometry.bottom)
+      set par(leading: geometry.gap, first-line-indent: (amount: calc.max(0pt, spec.first-line-indent), all: true),
+        hanging-indent: calc.max(0pt, -spec.first-line-indent))
+      block(width: 100%, above: spec.before, below: spec.after,
+        pad(left: spec.left-indent, right: spec.right-indent,
+          link(it.element.location(), docx-script-style(spec, entry))))
+    }, exact-baseline: 0.8)
+  }
+  outline(title: none, target: target, depth: depth, indent: 0pt)
+  // Word leaves an empty paragraph holding the close of the native field.
+  // Its style deliberately keeps the line to one point.
+  v(1pt)
 }
 
 #let docx-caption(styles: (:), style: "Caption", kind: "figure", separator: ". ", bookmarks: (), body, ..args) = {

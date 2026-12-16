@@ -64,6 +64,7 @@ def generated_list_nodes(reader, container: Any) -> Iterator[Any]:
             command = attr(simple[0], "w:instr") or ""
             match = _field_kind(command)
             if match:
+                _register_entry_styles(reader, match, [node])
                 yield match
                 i += 1
                 continue
@@ -105,6 +106,7 @@ def generated_list_nodes(reader, container: Any) -> Iterator[Any]:
                 break
         match = _field_kind("".join(command)) if end is not None else None
         if match:
+            _register_entry_styles(reader, match, nodes[i:end + 1])
             yield match
             if suffix is not None:
                 yield suffix
@@ -138,3 +140,25 @@ def _suffix_after_field(paragraph: Any, index: int):
             return result
         index -= len(present)
     return None
+
+
+def _register_entry_styles(reader: Any, match, paragraphs):
+    kind, _ = match
+    wanted = ({f"TOC {level}" for level in range(1, 10)} if kind == "contents"
+              else {"Table of Figures"})
+    # Empty and stale caches are normal. The style definitions, not cached
+    # entries, are authoritative for regenerating a list.
+    for style_id in reader.styles.by_id:
+        if reader.styles.style_name(style_id) in wanted:
+            reader.used_style_ids.add(style_id)
+    for paragraph in paragraphs:
+        style_id = reader.styles.paragraph_style_id(paragraph)
+        if reader.styles.style_name(style_id) not in wanted:
+            continue
+        actual = reader.styles.paragraph_properties(paragraph)
+        inherited = reader.styles.style_paragraph_properties(style_id)
+        if actual != inherited:
+            reader.warn("generated_list_entry_format", "approximated", kind,
+                        source_type="generated list entry",
+                        fallback="named Word entry style",
+                        reason="direct paragraph overrides on cached entries are not retained")

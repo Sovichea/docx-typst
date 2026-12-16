@@ -32,7 +32,9 @@ def test_generated_lists_and_captions_export_as_updateable_word_fields(tmp_path)
     ]
     for name in ("TOC 1", "TOC 2", "Table of Figures"):
         assert any(tab.alignment == WD_TAB_ALIGNMENT.RIGHT and tab.leader == WD_TAB_LEADER.DOTS
-                   for tab in word.styles[name].paragraph_format.tab_stops)
+                   for tab in word.styles[name.lower()].paragraph_format.tab_stops)
+    assert len([s for s in word.styles if s.name.casefold() == "table of figures"]) == 1
+    assert all(p.style.name == "Docx Typst List End" for p in word.paragraphs[1:6:2])
     assert [p.text for p in word.paragraphs if p.style.name == "Caption"] == [
         "Figure 1. Site overview", "Table 1: Site records", "Figure 2. Site detail",
     ]

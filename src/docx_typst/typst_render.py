@@ -221,7 +221,13 @@ def render_run(run: Run, *, keep_leading: bool = False, keep_trailing: bool = Fa
     if run.kind == "footnote":
         text = ""
         if run.footnote is not None:
-            text = "\n\n".join(render_block(block) for block in run.footnote.blocks).strip()
+            text = "\n\n".join(
+                render_paragraph(block, footnote_first=True)
+                if i == 0 and isinstance(block, Paragraph) and not (
+                    block.heading_level is not None or block.list_kind or block.caption_kind)
+                else render_block(block)
+                for i, block in enumerate(run.footnote.blocks)
+            ).strip()
         return f"#footnote[{text}]"
     if run.kind == "math":
         return f"#docx-math({typst_string(run.text)})"
@@ -359,7 +365,7 @@ def _render_inline_image(run: Run) -> str:
 
 def render_block(block: Block, indent: int = 0) -> str:
     if isinstance(block, GeneratedList):
-        return _indent(f"#docx-generated-list(kind: {typst_string(block.kind)}, depth: {block.depth})", indent)
+        return _indent(f"#docx-generated-list(kind: {typst_string(block.kind)}, depth: {block.depth}, styles: docx-styles)", indent)
     if isinstance(block, DecorativeRule):
         return (f'#docx-rule(width: {format_length(block.width)}, height: {format_length(block.height)}, '
                 f'fill: rgb("{block.fill}"), before: {format_length(block.before)}, '
@@ -397,7 +403,7 @@ def render_block(block: Block, indent: int = 0) -> str:
     return ""
 
 
-def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
+def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False, footnote_first: bool = False) -> str:
     body = render_runs(paragraph.runs, custom_tabs=bool(paragraph.tab_stops))
     if paragraph.caption_kind:
         args = [f"kind: {typst_string(paragraph.caption_kind)}"]
@@ -440,6 +446,8 @@ def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
         if lines:
             line_edges = ", ".join("(" + ", ".join(f"{edge:.6f}pt" for edge in line) + ")" for line in lines)
             args.append(f"{key}: ({line_edges},)")
+    if footnote_first:
+        args.append("footnote-first: true")
     return f"#docx-para({', '.join(args)})[{body}]"
 
 

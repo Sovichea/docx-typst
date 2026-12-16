@@ -171,5 +171,30 @@ def test_one_at_least_cell_line_contributes_minimum_height_to_merged_row(tmp_pat
     )
     actual = json.loads(typst.query(str(source), "metadata", field="value", one=True))
     assert abs(actual["single"] - 20) < 0.05
-    assert actual["row-delta"] > 4
+    assert abs(actual["row-delta"]) < 0.05  # Both explicit and measured minimums now contribute.
     assert actual["narrow"] == actual["fallback"]
+
+
+def test_authored_minimum_counts_first_and_last_lines(tmp_path: Path) -> None:
+    template = Path(__file__).resolve().parents[1] / "src/docx_typst/template.typ"
+    (tmp_path / "template.typ").write_bytes(template.read_bytes())
+    source = tmp_path / "main.typ"
+    source.write_text(
+        '''#import "template.typ": *
+#let styles = (Title: (font: "Arial", size: 29pt, bold: true),)
+#let p(body, minimum) = docx-para(styles: styles, style: "Title",
+  line-spacing-rule: "at-least", line-spacing-pt: minimum,
+  before: 0pt, after: 0pt, body)
+#context metadata((
+  one: measure(p([Harbor Battery Pilot], 38pt), width: 350pt).height / 1pt,
+  two: measure(p([Harbor#linebreak()Pilot], 38pt), width: 350pt).height / 1pt,
+  small-minimum: measure(p([Harbor], 8pt), width: 350pt).height / 1pt,
+  override: measure(p([#text(size: 33pt)[Harbor]], 55pt), width: 350pt).height / 1pt,
+))''',
+        encoding="utf8",
+    )
+    actual = json.loads(typst.query(str(source), "metadata", field="value", one=True))
+    assert abs(actual["one"] - 38) < 0.05
+    assert abs(actual["two"] - 76) < 0.05
+    assert actual["small-minimum"] > 8
+    assert abs(actual["override"] - 55) < 0.05

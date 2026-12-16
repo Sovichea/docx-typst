@@ -1,4 +1,6 @@
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
+from docx.shared import Pt
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
@@ -16,6 +18,11 @@ def _append(paragraph, tag, value=None, text=None):
 
 def test_word_generated_lists_import_without_duplicate_cached_entries(tmp_path):
     word = Document()
+    for name in ("toc 1", "toc 2", "toc 9", "table of figures"):
+        style = word.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+        style.font.name = "Calibri"
+        style.font.size = Pt(13)
+        style.paragraph_format.left_indent = Pt(18)
     p = word.add_paragraph()
     _append(p, "fldChar", "begin")
     _append(p, "instrText", text=" TO")
@@ -41,9 +48,13 @@ def test_word_generated_lists_import_without_duplicate_cached_entries(tmp_path):
     project = tmp_path / "typst"
     docx_to_typst(source, project, restore_source=False, strict=True)
     result = (project / "main.typ").read_text(encoding="utf-8")
-    assert '#docx-generated-list(kind: "contents", depth: 2)' in result
-    assert '#docx-generated-list(kind: "figures", depth: 3)' in result
-    assert '#docx-generated-list(kind: "tables", depth: 3)' in result
+    assert '#docx-generated-list(kind: "contents", depth: 2, styles: docx-styles)' in result
+    assert '#docx-generated-list(kind: "figures", depth: 3, styles: docx-styles)' in result
+    assert '#docx-generated-list(kind: "tables", depth: 3, styles: docx-styles)' in result
+    for name in ("TOC 1", "TOC 2", "TOC 9", "Table of Figures"):
+        line = next(line for line in result.splitlines() if f'"{name}": (' in line)
+        assert 'font: "Calibri", size: 13pt' in line
+        assert "left-indent: 18pt" in line
     assert "Cached chapter" not in result
     assert "Final body" in result
     assert "Body attached to field end" in result

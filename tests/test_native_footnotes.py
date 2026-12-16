@@ -16,7 +16,7 @@ def test_footnotes_are_native_numbered_and_editable_after_roundtrip(tmp_path):
     source.write_text(
         '#import "template.typ": *\n'
         '#docx-para()[A#footnote[First *bold* note.\n\nContinued.]'
-        ' and B#footnote[Second note.].]\n',
+        ' and B#footnote[Second note. #link("https://example.com")[details]].]\n',
         encoding="utf-8",
     )
     first = tmp_path / "first.docx"
@@ -26,6 +26,8 @@ def test_footnotes_are_native_numbered_and_editable_after_roundtrip(tmp_path):
     recovered = project / "main.typ"
     text = recovered.read_text(encoding="utf-8")
     assert text.count("#footnote[") == 2
+    assert text.count("footnote-first: true") == 2
+    assert 'style: "Footnote Text"' in text
     assert "*bold*" in text
     assert typst.compile(str(recovered)).startswith(b"%PDF")
     second = tmp_path / "second.docx"
@@ -38,4 +40,5 @@ def test_footnotes_are_native_numbered_and_editable_after_roundtrip(tmp_path):
         assert notes.xpath("w:footnote[not(@w:type)]/@w:id", namespaces=NS) == ["1", "2"]
         assert notes.xpath("count(w:footnote[@w:id='1']/w:p)", namespaces=NS) == 2
         assert notes.xpath("w:footnote[@w:id='1']//w:r[w:rPr/w:b]/w:t/text()", namespaces=NS) == ["bold"]
-        assert notes.xpath("w:footnote[@w:id='2']//w:t/text()", namespaces=NS)[-1] == "Second note."
+        assert any("Second note." in t for t in notes.xpath("w:footnote[@w:id='2']//w:t/text()", namespaces=NS))
+        assert notes.xpath("w:footnote[@w:id='2']//w:hyperlink//w:t/text()", namespaces=NS) == ["details"]

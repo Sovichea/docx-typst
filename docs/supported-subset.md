@@ -449,9 +449,9 @@ and the accounting-format helper keep their prior behavior.
 Use a separate unnumbered title if needed, then insert the native lists:
 
 ```typ
-#docx-generated-list(kind: "contents", depth: 2)
-#docx-generated-list(kind: "figures")
-#docx-generated-list(kind: "tables")
+#docx-generated-list(styles: docx-styles, kind: "contents", depth: 2)
+#docx-generated-list(styles: docx-styles, kind: "figures")
+#docx-generated-list(styles: docx-styles, kind: "tables")
 
 #docx-heading(level: 1)[Project overview]
 #docx-caption(kind: "figure")[Plant layout]
@@ -464,6 +464,16 @@ sequences feed the other two lists. In Word, update the fields to populate
 the lists and refresh page numbers after editing. List entries use real
 dotted leaders, not typed periods. Typst calculates its own list pagination.
 Existing plain image captions are not silently renumbered.
+
+Define `TOC 1`, `TOC 2` (and higher levels as needed), and `Table of
+Figures` in `docx-styles` when you want to override list typography or
+spacing. Use the same style dictionary when authoring the list and the
+document. Generated entries use their own style, not the source heading's
+display font. The supported list styles round-trip as named styles, and
+each engine calculates its own page numbers and wraps long entries.
+For predictable row rhythm, use an explicit line-spacing rule and point
+value. Word-only direct overrides on individual cached rows are reported
+and are not re-created by refreshing the list.
 
 
 ### Bookmark cross-references
@@ -490,4 +500,28 @@ partial bookmark ranges, and other field switches are not in this subset.
 Add an inline `#footnote[Note with *editable* formatting.]` in the body.
 Standard numbered footnotes round-trip as real Word notes with editable
 text. Word and Typst each calculate note numbering and pagination in their
-own renderer. This does not add native endnote support.
+own renderer. This does not add native endnote support. Reconstructed ordinary notes keep the reference
+number and the first paragraph on the same line in the Typst preview.
+Notes with a nonstandard first-paragraph alignment or indentation retain
+their block layout.
+
+
+### Word fidelity verification
+
+For a standalone paragraph with an explicit At Least rule and unwrapped
+text lines, the Typst helper measures the authored text in its active font
+and uses the declared minimum line box, including the first and last lines.
+Wrapped text, justification, explicit indentation, inline artwork, and
+special heading layout are outside that measured path. Word still receives
+the native At Least rule.
+
+Run the opt-in desktop Word list regression on Windows with Word and
+PyMuPDF installed:
+
+```powershell
+$env:DOCX_TYPST_DESKTOP_WORD_QA = "1"
+python -m pytest -q tests/test_desktop_word_generated_list_fidelity.py
+```
+
+The test refreshes native fields, reads Word's PDF, checks two font/size
+combinations against Typst, and imports the refreshed Word document.
