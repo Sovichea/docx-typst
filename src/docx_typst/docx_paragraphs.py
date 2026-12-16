@@ -78,7 +78,34 @@ class ParagraphMixin:
                 reason="numbering format is 'none'",
             )
 
+        before_inline = len(self.model.diagnostics)
         runs, bookmarks = self._read_inline(paragraph, part, style_id)
+        if style_name.casefold() == "caption" and all(run.kind == "text" for run in runs):
+            instruction = "".join(paragraph.xpath(".//w:instrText/text()"))
+            simple = paragraph.xpath("./w:fldSimple/@w:instr")
+            if len(simple) == 1 and not instruction:
+                instruction = simple[0]
+            sequence = re.fullmatch(r'\s*SEQ\s+"?(Figure|Table)"?(?:\s+\\\*\s+ARABIC)?\s*', instruction, re.I)
+            if sequence:
+                label = sequence[1].capitalize()
+                body = "".join(run.text for run in runs)
+                caption = re.match(r"^" + label + r" [0-9]+([.:–—-]?[ \t]+)(?=\S)", body)
+                if caption:
+                    cut = caption.end()
+                    trimmed = []
+                    for run in runs:
+                        size = len(run.text)
+                        if cut < size:
+                            from dataclasses import replace
+                            trimmed.append(replace(run, text=run.text[cut:]))
+                        cut = max(0, cut - size)
+                    runs = trimmed
+                    direct_ppr["caption_kind"] = label.lower()
+                    direct_ppr["caption_separator"] = caption[1]
+                    self.model.diagnostics[before_inline:] = [
+                        diagnostic for diagnostic in self.model.diagnostics[before_inline:]
+                        if diagnostic.issue != "field_seq"
+                    ]
         if any(run.kind == "tab" for run in runs):
             tab_stops = self._paragraph_tab_stops(
                 paragraph, numbering_level.ppr if numbering_level else None, table_ppr or ())
@@ -228,6 +255,8 @@ class ParagraphMixin:
             runs=runs,
             style=style_name,
             tab_stops=ppr.get("tab_stops"),
+            caption_kind=ppr.get("caption_kind"),
+            caption_separator=ppr.get("caption_separator", ". "),
             align=ppr.get("align"),
             list_kind=list_kind,
             list_level=list_level,

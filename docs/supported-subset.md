@@ -443,3 +443,24 @@ explicit. Typst's preview measures each explicit line segment; soft wrapping
 may differ from Word. Decimal and bar stops, negative positions, and non-dotted leaders
 are outside this subset; import reports their approximation. Unstyled tabs
 and the accounting-format helper keep their prior behavior.
+
+### Updateable lists and numbered captions
+
+Use a separate unnumbered title if needed, then insert the native lists:
+
+```typ
+#docx-generated-list(kind: "contents", depth: 2)
+#docx-generated-list(kind: "figures")
+#docx-generated-list(kind: "tables")
+
+#docx-heading(level: 1)[Project overview]
+#docx-caption(kind: "figure")[Plant layout]
+#docx-caption(kind: "table", separator: ": ")[Load measurements]
+```
+
+Use a numbered caption beside each figure or table you want listed. Standard
+Word Heading levels feed the contents list, and separate Figure and Table
+sequences feed the other two lists. In Word, update the fields to populate
+the lists and refresh page numbers after editing. List entries use real
+dotted leaders, not typed periods. Typst calculates its own list pagination.
+Existing plain image captions are not silently renumbered.

@@ -11,6 +11,7 @@ from .model import (
     CodeBlock,
     HorizontalRule,
     DecorativeRule,
+    GeneratedList,
     ImageBlock,
     ImageRef,
     PageBreak,
@@ -141,6 +142,26 @@ class BlockBuilderMixin:
             )
         if name == "docx-para":
             return self._paragraph(call, location)
+        if name == "docx-generated-list":
+            kind = call.arg("kind", "contents")
+            depth = call.arg("depth", 3)
+            if kind not in ("contents", "figures", "tables") or type(depth) is not int or not 1 <= depth <= 9:
+                self._visible_loss("generated_list", location, call,
+                                   "use contents, figures or tables, and a heading depth of 1 through 9")
+                return None
+            return GeneratedList(kind=kind, depth=depth)
+        if name == "docx-caption":
+            kind = call.arg("kind", "figure")
+            separator = call.arg("separator", ". ")
+            if kind not in ("figure", "table") or not isinstance(separator, str) or call.body is None:
+                self._visible_loss("caption", location, call,
+                                   "use figure or table with a literal separator and caption body")
+                return None
+            paragraph = self._paragraph(call, location)
+            paragraph.style = string_value(call.arg("style")) or "Caption"
+            paragraph.caption_kind = kind
+            paragraph.caption_separator = separator
+            return paragraph
         if name == "docx-heading":
             level = int(call.arg("level", 1) or 1)
             paragraph = self._paragraph(call, location)

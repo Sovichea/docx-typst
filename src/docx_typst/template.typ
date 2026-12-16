@@ -1,4 +1,4 @@
-﻿ï»¿// Minimal, neutral document primitives used by generated docx-typst projects.
+// Minimal, neutral document primitives used by generated docx-typst projects.
 // Import with: #import "template.typ": *
 //
 // The module intentionally implements a static subset. It does not evaluate
@@ -398,9 +398,9 @@
   let sticky = if keep-with-next != auto { keep-with-next } else { spec.at("keep-with-next", default: true) }
   let unbreakable = if keep-lines != auto { keep-lines } else { spec.at("keep-lines", default: false) }
   docx-line-layout(spec, font, size, weight, font-style, line-spacing-rule, leading, line-spacing, line-spacing-pt, geometry => {
+    set par(leading: geometry.gap, first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
     let heading-body = heading(level: level, outlined: true, bookmarked: true, {
       set text(font: font, size: size, fill: fill, weight: weight, style: font-style, tracking: tracking, top-edge: geometry.top, bottom-edge: geometry.bottom)
-      set par(leading: geometry.gap, first-line-indent: (amount: calc.max(0pt, first-value), all: true), hanging-indent: hanging)
       docx-script-style(spec, docx-layout-tabs(body, tab-stops))
     })
     if before-value > 0pt { v(before-value, weak: not word-cell-start) }
@@ -468,6 +468,31 @@
     ]
     if after-value > 0pt { v(after-value) }
   }, word-metrics: word-line-metrics)
+}
+
+#let docx-generated-list(kind: "contents", depth: 3) = {
+  let target = if kind == "contents" { heading } else {
+    figure.where(kind: if kind == "figures" { "docx-figure" } else { "docx-table" })
+  }
+  set outline.entry(fill: repeat[.])
+  outline(title: none, target: target, depth: depth)
+}
+
+#let docx-caption(styles: (:), style: "Caption", kind: "figure", separator: ". ", bookmarks: (), body, ..args) = {
+  for name in bookmarks { docx-anchor(name) }
+  let spec = docx-spec(styles, style)
+  let label = if kind == "table" { [Table] } else { [Figure] }
+  let align-name = args.named().at("align", default: spec.at("align", default: "left"))
+  set text(
+    font: spec.at("typst-font", default: spec.at("font", default: "Calibri")),
+    size: spec.at("size", default: 11pt),
+    fill: spec.at("fill", default: black),
+    weight: spec.at("weight", default: if spec.at("bold", default: false) { "bold" } else { "regular" }),
+    style: if spec.at("italic", default: false) { "italic" } else { "normal" },
+  )
+  show figure: set std.align(docx-align(align-name))
+  figure([], kind: "docx-" + kind, supplement: label, gap: 0pt,
+    caption: figure.caption(separator: separator, body))
 }
 
 #let docx-inline-image(path, width: auto, height: auto, alt: none, fit: "cover") = {

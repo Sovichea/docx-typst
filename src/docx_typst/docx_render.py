@@ -28,6 +28,7 @@ from .model import (
     CodeBlock,
     Document,
     DecorativeRule,
+    GeneratedList,
     HorizontalRule,
     ImageBlock,
     PageBreak,
@@ -374,6 +375,9 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         for block in blocks:
             if isinstance(block, Paragraph):
                 self._paragraph(container, block)
+            elif isinstance(block, GeneratedList):
+                from .generated_list_writer import write_generated_list
+                write_generated_list(self, container, block)
             elif isinstance(block, CanvasBlock):
                 from .positioned import write_canvas
                 write_canvas(self, container, block)
@@ -509,6 +513,9 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         if block.bookmarks:
             for name in block.bookmarks:
                 self._bookmark(paragraph, name, start=True)
+        if block.caption_kind:
+            from .generated_list_writer import write_caption_prefix
+            write_caption_prefix(self, paragraph, block)
         for run in block.runs:
             self._run(paragraph, run)
         if paragraph._p.xpath(".//wp:inline"):

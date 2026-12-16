@@ -205,7 +205,13 @@ class BaseDocxReader:
         body = self.docx.element.body
         blocks: list[Block] = []
         section_index = 0
-        for node in body:
+        from .generated_list_reader import generated_list_nodes
+        from .model import GeneratedList
+        for node in generated_list_nodes(self, body):
+            if isinstance(node, tuple):
+                blocks.append(GeneratedList(kind=node[0], depth=node[1]))
+                self.counts["blocks"] += 1
+                continue
             name = local_name(node)
             if name == "p":
                 blocks.extend(self._read_paragraph(node, self.docx.part))
@@ -249,7 +255,12 @@ class BaseDocxReader:
         self._current_part = part
         blocks: list[Block] = []
         try:
-            for node in container:
+            from .generated_list_reader import generated_list_nodes
+            from .model import GeneratedList
+            for node in generated_list_nodes(self, container):
+                if isinstance(node, tuple):
+                    blocks.append(GeneratedList(kind=node[0], depth=node[1]))
+                    continue
                 name = local_name(node)
                 if name == "p":
                     blocks.extend(self._read_paragraph(node, part, table_ppr=table_ppr))

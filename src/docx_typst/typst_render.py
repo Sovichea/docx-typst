@@ -13,6 +13,7 @@ from .model import (
     DecorativeRule,
     HorizontalRule,
     ImageBlock,
+    GeneratedList,
     NativeBlock,
     PageBreak,
     PageSetup,
@@ -350,6 +351,8 @@ def _render_inline_image(run: Run) -> str:
 
 
 def render_block(block: Block, indent: int = 0) -> str:
+    if isinstance(block, GeneratedList):
+        return _indent(f"#docx-generated-list(kind: {typst_string(block.kind)}, depth: {block.depth})", indent)
     if isinstance(block, DecorativeRule):
         return (f'#docx-rule(width: {format_length(block.width)}, height: {format_length(block.height)}, '
                 f'fill: rgb("{block.fill}"), before: {format_length(block.before)}, '
@@ -389,6 +392,14 @@ def render_block(block: Block, indent: int = 0) -> str:
 
 def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False) -> str:
     body = render_runs(paragraph.runs, custom_tabs=bool(paragraph.tab_stops))
+    if paragraph.caption_kind:
+        args = [f"kind: {typst_string(paragraph.caption_kind)}"]
+        if paragraph.caption_separator != ". ":
+            args.append(f"separator: {typst_string(paragraph.caption_separator)}")
+        if paragraph.bookmarks:
+            labels = ", ".join(typst_string(name) for name in paragraph.bookmarks)
+            args.append(f"bookmarks: ({labels},)")
+        return f"#docx-caption({', '.join(args)})[{body}]"
     edge = ["word-cell-start: true"] if cell_start else []
     if paragraph.heading_level is not None:
         args = [
