@@ -416,6 +416,10 @@ class BaseDocxReader:
                 kind="paragraph",
                 based_on=self.styles.style_name(self.styles.based_on(style_id)),
                 next_style=self.styles.style_name(self.styles.next_style(style_id)),
+                # Word can omit a zero edge on save. Materialize that zero
+                # so a new DOCX does not revive the template's built-in gap.
+                space_before=ppr.get("space_before", 0.0),
+                space_after=ppr.get("space_after", 0.0),
             )
             for key in (
                 "font",

@@ -503,7 +503,15 @@ text. Word and Typst each calculate note numbering and pagination in their
 own renderer. This does not add native endnote support. Reconstructed ordinary notes keep the reference
 number and the first paragraph on the same line in the Typst preview.
 Notes with a nonstandard first-paragraph alignment or indentation retain
-their block layout.
+their block layout. Pass `styles: docx-styles` to `docx-document.with` so
+Typst previews plain inline footnotes with the declared `"Footnote Text"`
+font and size, which Word uses natively.
+
+Standalone `docx-image` and `docx-table` accept explicit `before` and
+`after` lengths. Set `keep-with-next: true` on a standalone image that is
+immediately followed by its numbered caption. This sets Word's editable
+paragraph property and the analogous native Typst constraint; it is not a
+hard page break. Use the same property on a caption placed before its table.
 
 
 ### Word fidelity verification
@@ -520,7 +528,7 @@ PyMuPDF installed:
 
 ```powershell
 $env:DOCX_TYPST_DESKTOP_WORD_QA = "1"
-python -m pytest -q --runxfail tests/test_desktop_word_generated_list_fidelity.py tests/test_desktop_word_feature_matrix.py tests/test_desktop_word_line_table_combinations.py tests/test_desktop_word_note_reference_combinations.py
+python -m pytest -q --runxfail tests/test_desktop_word_generated_list_fidelity.py tests/test_desktop_word_feature_matrix.py tests/test_desktop_word_line_table_combinations.py tests/test_desktop_word_note_reference_combinations.py tests/test_desktop_word_mixed_flow_fidelity.py
 ```
 
 The test refreshes native fields, reads Word's PDF, checks two font/size
@@ -533,6 +541,9 @@ tab anchors in body, header, and table cells and refreshes Word fields
 after both exports. Additional fixtures check font and style combinations,
 minimum/single/multiple/exact line spacing, mixed-size runs, asymmetric
 padding and merged cells, and formatted footnotes containing live fields.
+The mixed-flow checks cover inherited line spacing, competing paragraph gaps,
+image/caption attachment near a page boundary, asymmetric cell insets,
+and independent changes to the four figure/table block gaps.
 The comparisons use font sizes, local positions, and semantic results;
 they do not require identical soft wraps or page breaks. A skipped or
 expected-failure run is not evidence of desktop Word fidelity.

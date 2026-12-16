@@ -873,6 +873,13 @@ class DocxWriter(FlowSpacingMixin, TableWriterMixin, PageWriterMixin):
         paragraph.paragraph_format.line_spacing = 1.0
         paragraph.paragraph_format.space_after = Pt(0)
         paragraph.paragraph_format.space_before = Pt(self._block_gap(paragraph._p, container, block.space_before))
+        for field in ("left_indent", "right_indent", "first_line_indent"):
+            value = getattr(block, field)
+            if value is not None:
+                setattr(paragraph.paragraph_format, field, Pt(value))
+        if block.keep_with_next is not None or block.caption:
+            paragraph.paragraph_format.keep_with_next = (
+                block.keep_with_next if block.keep_with_next is not None else True)
         if block.align:
             paragraph.alignment = ALIGN_MAP.get(block.align, WD_ALIGN_PARAGRAPH.CENTER)
         self._image(paragraph, block.image)

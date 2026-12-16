@@ -253,6 +253,7 @@ class ParagraphMixin:
                     left_indent=effective.get("left_indent", 0.0),
                     right_indent=effective.get("right_indent", 0.0),
                     first_line_indent=effective.get("first_line_indent", 0.0),
+                    keep_with_next=effective.get("keep_with_next"),
                 )
         return Paragraph(
             runs=runs,

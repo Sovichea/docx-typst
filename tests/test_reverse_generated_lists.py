@@ -80,5 +80,5 @@ def test_conventional_caption_keeps_suffix_and_word_bookmark(tmp_path):
     project = tmp_path / "conversion"
     report = docx_to_typst(source, project, strict=True)
     assert not any(d["issue"] == "field_seq" for d in report["diagnostics"])
-    assert '#docx-caption(kind: "figure", separator: ": ", bookmarks: ("fixture_figure",))[Workflow]' in (
+    assert '#docx-caption(styles: docx-styles, kind: "figure", style: "Caption", separator: ": ", bookmarks: ("fixture_figure",))[Workflow]' in (
         project / "main.typ").read_text(encoding="utf-8")

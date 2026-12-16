@@ -157,8 +157,7 @@ class BlockBuilderMixin:
                 self._visible_loss("caption", location, call,
                                    "use figure or table with a literal separator and caption body")
                 return None
-            paragraph = self._paragraph(call, location)
-            paragraph.style = string_value(call.arg("style")) or "Caption"
+            paragraph = self._paragraph(call, location, default_style="Caption")
             paragraph.caption_kind = kind
             paragraph.caption_separator = separator
             return paragraph
@@ -350,9 +349,9 @@ class BlockBuilderMixin:
         gap = leading.value * size if isinstance(leading, UnitValue) and leading.unit == "em" else length_to_pt(leading)
         return cap + gap if cap is not None else None
 
-    def _paragraph(self, call: TypstCall, location: str) -> Paragraph:
+    def _paragraph(self, call: TypstCall, location: str, *, default_style: str = "Normal") -> Paragraph:
         body = call.body.text if call.body is not None else ""
-        style = string_value(call.arg("style")) or "Normal"
+        style = string_value(call.arg("style")) or default_style
         paragraph = Paragraph(style=style, runs=self.inline.parse(body))
         if "tab-stops" in call.named:
             stops = call.arg("tab-stops")
@@ -415,6 +414,15 @@ class BlockBuilderMixin:
         align = string_value(call.arg("align"))
         if align:
             block.align = align
+        for name, target in (("before", "space_before"), ("after", "space_after"),
+                             ("left-indent", "left_indent"), ("right-indent", "right_indent"),
+                             ("first-line-indent", "first_line_indent")):
+            value = call.arg(name)
+            if isinstance(value, UnitValue):
+                setattr(block, target, length_to_pt(value))
+        keep = call.arg("keep-with-next")
+        if isinstance(keep, bool):
+            block.keep_with_next = keep
         caption = call.arg("caption")
         if isinstance(caption, Content):
             block.caption = self._parse_blocks(caption.text, location + ":caption")
@@ -592,6 +600,8 @@ class BlockBuilderMixin:
             word_table_style_indent=length_to_pt(call.arg("word-style-indent"), None),
             stroke=stroke_value(call.arg("stroke")) if "stroke" in call.named else '0.5pt + luma(180)',
             keep_together=bool(call.arg("keep-together", False)),
+            space_before=length_to_pt(call.arg("before"), None),
+            space_after=length_to_pt(call.arg("after"), None),
             cell_margins_pt=inset if not isinstance(inset_value, dict) else None,
             cell_default_insets=base_insets if isinstance(inset_value, dict) else {},
             column_weights=column_weights,

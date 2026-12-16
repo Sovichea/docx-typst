@@ -5,8 +5,20 @@
 // arbitrary Word behaviour; it renders the semantic document model produced by
 // docx-typst.
 
-#let docx-spec(styles, style) = {
-  if style != none and style in styles { styles.at(style) } else { (:) }
+#let docx-spec(styles, style, seen: ()) = {
+  if style == none or style not in styles or style in seen { return (:) }
+  let own = styles.at(style)
+  let line-keys = ("line-spacing-pt", "line-spacing", "line-spacing-rule")
+  // Word paragraph styles inherit line boxes independently of their font.
+  // Caption in Word's built-in style has its own single-line rule.
+  if style == "Normal" or line-keys.any(key => key in own) { return own }
+  if style == "Caption" { return (line-spacing: 1, line-spacing-rule: "multiple") + own }
+  let parent = docx-spec(styles, own.at("based-on", default: "Normal"), seen: seen + (style,))
+  let inherited = (:)
+  for key in line-keys {
+    if key in parent { inherited.insert(key, parent.at(key)) }
+  }
+  inherited + own
 }
 
 // The Word family remains explicit in the source for lossless re-export.
@@ -100,10 +112,13 @@
   render, word-metrics: none, exact-baseline: none,
 ) = {
   let override = if leading != auto { leading } else { spec.at("leading", default: none) }
-  let mode = if rule != auto { rule } else if points != auto or multiple != auto { none }
-    else { spec.at("line-spacing-rule", default: none) }
   let target = if points != auto { points } else { spec.at("line-spacing-pt", default: none) }
   let factor = if multiple != auto { multiple } else { spec.at("line-spacing", default: none) }
+  let mode = if rule != auto { rule }
+    else if points != auto { "exact" }
+    else if multiple != auto { "multiple" }
+    else { spec.at("line-spacing-rule", default: if target != none { "exact" }
+      else if factor != none { "multiple" } else { none }) }
   if override == none and word-metrics != none and (mode == "multiple" or mode == none) {
     // Physical Word single-line metrics for the verified same-font subset.
     // Word adds multiple-line slack below the baseline, including the last line.
@@ -168,6 +183,7 @@
   footer-distance: none,
   text-defaults: (:),
   paragraph-defaults: (:),
+  styles: (:),
   word-compatibility-mode: none,
   body,
 ) = {
@@ -196,7 +212,17 @@
   set text(..(text-baseline + text-defaults))
   set par(..(paragraph-baseline + paragraph-defaults))
   show heading: set block(above: 0pt, below: 0pt)
-  body
+  if "Footnote Text" in styles {
+    let note = docx-spec(styles, "Normal") + styles.at("Footnote Text")
+    show footnote.entry: set text(
+      font: note.at("typst-font", default: note.at("font", default: "Calibri")),
+      size: note.at("size", default: 10pt),
+      weight: note.at("weight", default: if note.at("bold", default: false) { "bold" } else { "regular" }),
+      style: if note.at("italic", default: false) { "italic" } else { "normal" },
+      fill: note.at("fill", default: black),
+    )
+    body
+  } else { body }
 }
 
 // Use Word face metrics for supported table lines. Retain the ordinary
@@ -316,7 +342,7 @@
   line-spacing-pt: auto,
   line-spacing-rule: auto,
   word-line-metrics: none,
-  word-block-spacing: false,
+  word-block-spacing: auto,
   word-exact-baseline: none,
   word-at-least-edges: (),
   word-multiple-edges: (),
@@ -346,6 +372,10 @@
   let left-value = if left-indent != auto { left-indent } else { spec.at("left-indent", default: 0pt) }
   let right-value = if right-indent != auto { right-indent } else { spec.at("right-indent", default: 0pt) }
   let first-value = if first-line-indent != auto { first-line-indent } else { spec.at("first-line-indent", default: 0pt) }
+  // A declared Word style owns its paragraph edges. Do not stack a
+  // separate Typst default paragraph gap on top of its before/after.
+  let word-block-spacing = if word-block-spacing != auto { word-block-spacing }
+    else { style in styles and not word-cell-start }
   let justify = spec.at("justify", default: false) or align-name == "justify"
   let break-before = if page-break-before != auto { page-break-before } else { spec.at("page-break-before", default: false) }
   let sticky = if keep-with-next != auto { keep-with-next } else { spec.at("keep-with-next", default: false) }
@@ -578,16 +608,27 @@
   let spec = docx-spec(styles, style)
   let label = if kind == "table" { [Table] } else { [Figure] }
   let align-name = args.named().at("align", default: spec.at("align", default: "left"))
-  set text(
-    font: spec.at("typst-font", default: spec.at("font", default: "Calibri")),
-    size: spec.at("size", default: 11pt),
-    fill: spec.at("fill", default: black),
-    weight: spec.at("weight", default: if spec.at("bold", default: false) { "bold" } else { "regular" }),
-    style: if spec.at("italic", default: false) { "italic" } else { "normal" },
-  )
-  show figure: set std.align(docx-align(align-name))
-  figure([], kind: "docx-" + kind, supplement: label, gap: 0pt,
-    caption: figure.caption(separator: separator, body))
+  let font = spec.at("typst-font", default: spec.at("font", default: "Calibri"))
+  let size = spec.at("size", default: 11pt)
+  let weight = spec.at("weight", default: if spec.at("bold", default: false) { "bold" } else { "regular" })
+  let font-style = if spec.at("italic", default: false) { "italic" } else { "normal" }
+  let named = args.named()
+  let before = named.at("before", default: spec.at("before", default: 0pt))
+  let after = named.at("after", default: spec.at("after", default: 8pt))
+  let sticky = named.at("keep-with-next", default: spec.at("keep-with-next", default: false))
+  docx-line-layout(spec, font, size, weight, font-style,
+    named.at("line-spacing-rule", default: auto), named.at("leading", default: auto),
+    named.at("line-spacing", default: auto), named.at("line-spacing-pt", default: auto), geometry => {
+    set text(font: font, size: size, fill: spec.at("fill", default: black),
+      weight: weight, style: font-style, tracking: spec.at("tracking", default: 0pt),
+      top-edge: geometry.top, bottom-edge: geometry.bottom)
+    set par(leading: geometry.gap)
+    show figure: set std.align(docx-align(align-name))
+    show figure: set block(above: 0pt, below: 0pt)
+    block(width: 100%, above: before, below: after, sticky: sticky,
+      figure([], kind: "docx-" + kind, supplement: label, gap: 0pt,
+        caption: figure.caption(separator: separator, docx-script-style(spec, body))))
+  })
 }
 
 #let docx-inline-image(path, width: auto, height: auto, alt: none, fit: "cover") = {
@@ -607,17 +648,19 @@
   left-indent: 0pt,
   right-indent: 0pt,
   first-line-indent: 0pt,
+  keep-with-next: auto,
 ) = {
   let picture = image(path, width: width, height: height, alt: alt, fit: fit)
   let artwork = if caption != none { figure(picture, caption: caption) } else { picture }
   let placement = std.align(docx-align(align), artwork)
-  if before == auto and after == auto and left-indent == 0pt and right-indent == 0pt and first-line-indent == 0pt {
+  let sticky = if keep-with-next == auto { caption != none } else { keep-with-next }
+  if before == auto and after == auto and left-indent == 0pt and right-indent == 0pt and first-line-indent == 0pt and not sticky {
     placement
   } else {
     let gaps = (:)
     if before != auto { gaps.insert("above", before) }
     if after != auto { gaps.insert("below", after) }
-    block(width: 100%, ..gaps,
+    block(width: 100%, sticky: sticky, ..gaps,
       pad(left: left-indent + first-line-indent, right: right-indent, placement))
   }
 }
@@ -662,6 +705,8 @@
   native-text-bounds: true,
   word-row-insets: false,
   word-block-spacing: false,
+  before: auto,
+  after: auto,
   text-style: none,
   valigns: (),
   keep-together: false,
@@ -814,7 +859,10 @@
     // Offset the frame, not the inner table width or its cell margins.
     pad(left: dx, right: -dx, std.align(docx-align(align), result))
   }
-  if word-block-spacing { block(above: 0pt, below: 0pt, breakable: not keep-together, placed) }
+  if word-block-spacing or before != auto or after != auto {
+    block(above: if before != auto { before } else { 0pt },
+      below: if after != auto { after } else { 0pt }, breakable: not keep-together, placed)
+  }
   else if keep-together { block(breakable: false, placed) } else { placed }
 }
 

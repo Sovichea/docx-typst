@@ -344,6 +344,7 @@ class ImageBlock:
     left_indent: float | None = None
     right_indent: float | None = None
     first_line_indent: float | None = None
+    keep_with_next: bool | None = None
 
     @property
     def path(self) -> str:

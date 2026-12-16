@@ -406,7 +406,21 @@ def render_block(block: Block, indent: int = 0) -> str:
 def render_paragraph(paragraph: Paragraph, *, cell_start: bool = False, footnote_first: bool = False) -> str:
     body = render_runs(paragraph.runs, custom_tabs=bool(paragraph.tab_stops))
     if paragraph.caption_kind:
-        args = [f"kind: {typst_string(paragraph.caption_kind)}"]
+        args = ["styles: docx-styles", f"kind: {typst_string(paragraph.caption_kind)}",
+                f"style: {typst_string(paragraph.style or 'Caption')}"]
+        for name, length in (("before", paragraph.space_before), ("after", paragraph.space_after)):
+            if length is not None:
+                args.append(f"{name}: {format_length(length)}")
+        if paragraph.align:
+            args.append(f"align: {typst_string(paragraph.align)}")
+        if paragraph.keep_with_next is not None:
+            args.append(f"keep-with-next: {_bool(paragraph.keep_with_next)}")
+        if paragraph.line_spacing_rule:
+            args.append(f"line-spacing-rule: {typst_string(paragraph.line_spacing_rule)}")
+        if paragraph.line_spacing_pt is not None:
+            args.append(f"line-spacing-pt: {format_length(paragraph.line_spacing_pt)}")
+        if paragraph.line_spacing is not None:
+            args.append(f"line-spacing: {format_number(paragraph.line_spacing)}")
         if paragraph.caption_separator != ". ":
             args.append(f"separator: {typst_string(paragraph.caption_separator)}")
         if paragraph.bookmarks:
@@ -526,6 +540,8 @@ def render_image(block: ImageBlock) -> str:
     ):
         if value is not None:
             args.append(f"{name}: {format_length(value)}")
+    if block.keep_with_next is not None:
+        args.append(f"keep-with-next: {_bool(block.keep_with_next)}")
     if block.caption:
         caption = "\n\n".join(render_block(item).strip() for item in block.caption).strip()
         args.append(f"caption: [{caption}]")
@@ -591,6 +607,9 @@ def render_table(table: TableBlock) -> str:
     lines.append(f"  native-text-bounds: {_bool(table.native_text_bounds)},")
     if table.word_block_spacing:
         lines.append("  word-block-spacing: true,")
+    for name, length in (("before", table.space_before), ("after", table.space_after)):
+        if length is not None:
+            lines.append(f"  {name}: {format_length(length)},")
     if table.word_row_insets:
         lines.append("  word-row-insets: true,")
     if table.cell_default_insets:
@@ -702,6 +721,8 @@ def render_document(document: Document, *, explicit_defaults: bool = True) -> st
     lines.extend(meta)
     lines.append(f"  page: {page_dict(document.page)},")
     if explicit_defaults:
+        if "Footnote Text" in document.styles:
+            lines.append("  styles: docx-styles,")
         if document.word_compatibility_mode is not None:
             lines.append(f"  word-compatibility-mode: {document.word_compatibility_mode},")
         normal = document.styles.get("Normal")
