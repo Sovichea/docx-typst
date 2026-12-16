@@ -520,8 +520,19 @@ PyMuPDF installed:
 
 ```powershell
 $env:DOCX_TYPST_DESKTOP_WORD_QA = "1"
-python -m pytest -q tests/test_desktop_word_generated_list_fidelity.py
+python -m pytest -q --runxfail tests/test_desktop_word_generated_list_fidelity.py tests/test_desktop_word_feature_matrix.py tests/test_desktop_word_line_table_combinations.py tests/test_desktop_word_note_reference_combinations.py
 ```
 
 The test refreshes native fields, reads Word's PDF, checks two font/size
 combinations against Typst, and imports the refreshed Word document.
+
+
+The feature matrix exercises all 16 presence/absence combinations of
+editable tab stops, generated lists, references, and footnotes. It tests
+tab anchors in body, header, and table cells and refreshes Word fields
+after both exports. Additional fixtures check font and style combinations,
+minimum/single/multiple/exact line spacing, mixed-size runs, asymmetric
+padding and merged cells, and formatted footnotes containing live fields.
+The comparisons use font sizes, local positions, and semantic results;
+they do not require identical soft wraps or page breaks. A skipped or
+expected-failure run is not evidence of desktop Word fidelity.

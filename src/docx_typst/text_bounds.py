@@ -200,6 +200,7 @@ def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=Fa
     edge = tuple(size * ratio for ratio in base_ratios) if in_cell else (0.0, 0.0)
     lines = []
     ascent, descent = edge
+    text_ascent = ascent
     base_gap = size * word_table_line_gap(base_face, bool(style.bold), bool(style.italic)) if in_cell else 0.0
     single = sum(edge) + base_gap
     gap = base_gap
@@ -214,7 +215,10 @@ def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=Fa
         if minimum is None:
             lines.append((ascent, descent + gap, single))
         else:
-            lines.append((ascent + (gap if ascent + descent + gap > minimum else 0), descent, single))
+            # Font line gap may grow the text, but must not be added on
+            # top of taller inline artwork that already determines ascent.
+            padded_ascent = max(ascent, text_ascent + gap)
+            lines.append((padded_ascent if padded_ascent + descent > minimum else ascent, descent, single))
 
     for run in paragraph.runs:
         if run.kind == "break":
@@ -222,6 +226,7 @@ def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=Fa
                 return ()
             append_line()
             ascent, descent = edge
+            text_ascent = ascent
             single = sum(edge) + base_gap
             gap = base_gap
             has_base = False
@@ -251,7 +256,8 @@ def _word_explicit_edges(paragraph, style, *, in_cell=True, allow_single_line=Fa
             has_base |= (latin and (not in_cell or styled_text_cell or
                                    (family == base_face and point_size == size
                                     and bold == bool(style.bold) and italic == bool(style.italic))))
-            ascent = max(ascent, point_size * ratios[0])
+            text_ascent = max(text_ascent, point_size * ratios[0])
+            ascent = max(ascent, text_ascent)
             descent = max(descent, point_size * ratios[1])
             run_gap = point_size * word_table_line_gap(family, bold, italic)
             gap = max(gap, run_gap)
