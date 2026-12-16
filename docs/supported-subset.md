@@ -543,7 +543,9 @@ minimum/single/multiple/exact line spacing, mixed-size runs, asymmetric
 padding and merged cells, and formatted footnotes containing live fields.
 The mixed-flow checks cover inherited line spacing, competing paragraph gaps,
 image/caption attachment near a page boundary, asymmetric cell insets,
-and independent changes to the four figure/table block gaps.
+and independent changes to the four figure/table block gaps. The transition
+from a single-spaced caption to an exactly spaced body paragraph is checked
+against Word baselines within 0.5pt across fonts, sizes, and paragraph gaps.
 The comparisons use font sizes, local positions, and semantic results;
 they do not require identical soft wraps or page breaks. A skipped or
 expected-failure run is not evidence of desktop Word fidelity.

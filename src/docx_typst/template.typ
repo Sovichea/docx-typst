@@ -143,10 +143,11 @@
       if mode == "exact" {
         // Logical line box is fixed for text even if runs switch font. Typst
         // draws oversize glyphs rather than reproducing Word's clipping.
-        // For ordinary Word table paragraphs, use the measured baseline
-        // fraction of the fixed box, independent of the runs and pictures.
-        let descent = if exact-baseline != none { target * (1 - exact-baseline) }
-          else { calc.min(target, calc.max(0pt, lower + (target - natural) / 2)) }
+        // Use the Word fixed-box baseline for authored paragraphs as well
+        // as reconstructed cells. Centering native font edges in the box
+        // changes the baseline at transitions from a single-spaced caption.
+        let baseline = if exact-baseline == none { 0.8 } else { exact-baseline }
+        let descent = target * (1 - baseline)
         // In Word, an inline picture paints upward from the baseline but does
         // not enlarge an Exactly line. Keep its advance and painted dimensions.
         show <docx-inline-picture>: it => context {

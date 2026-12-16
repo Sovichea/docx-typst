@@ -159,3 +159,52 @@ def test_image_caption_table_gap_combination_matches_between_renderers(tmp_path)
             expected = [10 if i == index else 0 for i in range(4)]
             actual = [new - old for new, old in zip(result, baseline)]
             assert actual == pytest.approx(expected, abs=0.35), (renderer, name, actual)
+
+def test_single_spaced_caption_to_exact_body_baseline_gap(tmp_path):
+    typst = pytest.importorskip("typst")
+    fitz = pytest.importorskip("pymupdf")
+    (tmp_path / "word.ps1").write_text(WORD_BATCH, encoding="utf8")
+    cases = [
+        ("Arial", 9.5, 11, 16, 6, 0),
+        ("Arial", 11, 12, 18, 2, 8),
+        ("Arial", 10, 14, 24, 9, 4),
+        ("Georgia", 9, 11, 16, 5, 0),
+        ("Georgia", 11, 12, 18, 0, 7),
+        ("Georgia", 10, 14, 24, 8, 2),
+    ]
+    for i, (face, caption_size, body_size, pitch, after, before) in enumerate(cases):
+        case = tmp_path / f"case-{i}"
+        case.mkdir()
+        (case / "template.typ").write_bytes(TEMPLATE.read_bytes())
+        source = case / "main.typ"
+        source.write_text(f'''
+#import "template.typ": *
+#let docx-styles = (
+  "Normal": (font: "{face}", size: {body_size}pt, line-spacing-pt: {pitch}pt, before: {before}pt, after: 0pt),
+  "Caption": (font: "{face}", size: {caption_size}pt, bold: true, before: 0pt, after: {after}pt, keep-with-next: true),
+)
+#show: docx-document.with(page: (width: 400pt, height: 450pt, margin: 24pt))
+#docx-caption(styles: docx-styles, kind: "figure")[Caption anchor]
+#docx-para(styles: docx-styles)[Body anchor#linebreak()Next body line]
+''', encoding="utf8")
+        assert not typst_to_docx(source, case / "first.docx", strict=True)["diagnostics"]
+        typst.compile(str(source), output=str(case / "native.pdf"))
+    _word(tmp_path, "first.docx", "word.docx", "word.pdf")
+
+    def baselines(path):
+        with fitz.open(path) as doc:
+            matches = {}
+            for page in doc:
+                for block in page.get_text("dict")["blocks"]:
+                    for line in block.get("lines", []):
+                        for span in line["spans"]:
+                            for anchor in ("Caption anchor", "Body anchor", "Next body line"):
+                                if anchor in span["text"]:
+                                    matches[anchor] = (page.number, span["origin"][1])
+            assert len(matches) == 3 and len({p for p, _ in matches.values()}) == 1, matches
+            a, b, c = (matches[key][1] for key in ("Caption anchor", "Body anchor", "Next body line"))
+            return (b - a, c - b)
+
+    gaps = [(baselines(case / "native.pdf"), baselines(case / "word.pdf"))
+            for case in sorted(tmp_path.glob("case-*"))]
+    assert all(native == pytest.approx(word, abs=0.5) for native, word in gaps), gaps
